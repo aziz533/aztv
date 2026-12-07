@@ -110,6 +110,8 @@ struct LibraryGridView: View {
     @State private var total = Int.max
     @State private var loading = false
     @State private var error: String?
+    /// Phase 6 scroll fix: keyboard arrows / wheel position (Mac) and PageUp/Down.
+    @State private var scrollPoint = CGPoint.zero
 
     private var sort: LibrarySort { LibrarySort(rawValue: sortRaw) ?? .server }
     private var layout: LibraryLayout { LibraryLayout(rawValue: layoutRaw) ?? .grid }
@@ -147,6 +149,7 @@ struct LibraryGridView: View {
             }
             .padding(.vertical, px(24))
         }
+        .verticalScrollInput(point: $scrollPoint)
         .task(id: "\(sortRaw)|\(ascending)") { await reload() }
     }
 

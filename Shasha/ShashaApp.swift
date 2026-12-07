@@ -103,7 +103,9 @@ struct RootView: View {
         .onChange(of: iptv.dual?.id) { _, _ in
             guard let request = iptv.dual else { return }
             iptv.dual = nil
-            let controller = DualPlaybackController(video: request.video, audio: request.audio)
+            let controller = DualPlaybackController(video: request.video, audio: request.audio,
+                                                    offset: request.offset, videoVolume: request.videoVolume,
+                                                    audioVolume: request.audioVolume)
             let store = iptv
             MacHostWindow.open(title: "\(request.video.name)  ⟵  \(request.audio.name)") { close in
                 DualPlayerView(request: request, controller: controller, onClose: close)

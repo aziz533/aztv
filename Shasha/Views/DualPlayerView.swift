@@ -111,7 +111,23 @@ final class DualPlaybackController {
     /// Positive = sound is held back behind the picture; negative = picture held back behind the sound.
     private(set) var offset: Double = 0
     var step: Double = 0.5
-    var volume: Float = 1 { didSet { audio.setVolume(volume) } }
+    /// The commentator channel's volume (0…1). The didSet only
+    /// touches a stream that already exists — creating one early
+    /// would open an extra connection the IPTV account refuses.
+    var volume: Float = 1 { didSet { audioStream?.setVolume(volume) } }
+    /// Phase 7: the picture channel's own volume (0…1). 0 = muted
+    /// (the original behaviour — the match picture plays silent
+    /// while the commentator talks); above 0 the picture channel is
+    /// unmuted and mixed in at this level.
+    var videoVolume: Float = 0 {
+        didSet {
+            videoStream?.setMuted(videoVolume <= 0)
+            if videoVolume > 0 { videoStream?.setVolume(videoVolume) }
+        }
+    }
+    /// Phase 7: a saved combo's offset, applied once both streams
+    /// are running (see startBoth).
+    @ObservationIgnored private var initialOffset: Double = 0
 
     private var videoPausedAt: Date?
     private var audioPausedAt: Date?
@@ -123,10 +139,14 @@ final class DualPlaybackController {
     /// Line the two channels up by themselves as soon as both play (off: only when you press the sync button).
     let autoSyncOnStart: Bool
 
-    init(video: Channel, audio: Channel, autoSync: Bool = false) {
+    init(video: Channel, audio: Channel, autoSync: Bool = false,
+         offset: Double = 0, videoVolume: Float = 0, audioVolume: Float = 1) {
         videoChannel = video
         audioChannel = audio
         autoSyncOnStart = autoSync
+        initialOffset = offset
+        self.videoVolume = videoVolume
+        self.volume = audioVolume
     }
 
     // MARK: Automatic sync (same steps as the Android build)
@@ -272,15 +292,26 @@ final class DualPlaybackController {
         if !audioViewReady {
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(400))
-                if !started { started = true; video.play(); audio.play(); ensureAudible(); scheduleAutoSync() }
+                if !started { startBoth() }
             }
             return
         }
+        startBoth()
+    }
+
+    /// Starts both streams, then replays a saved combo's sync offset
+    /// (one stream is held for the difference the moment both run).
+    private func startBoth() {
         started = true
         video.play()
         audio.play()
         ensureAudible()
         scheduleAutoSync()
+        if initialOffset != 0 {
+            let pending = initialOffset
+            initialOffset = 0
+            setOffset(pending)
+        }
     }
 
     /// First automatic sync: once both channels have been playing for a few seconds.
@@ -309,12 +340,63 @@ final class DualPlaybackController {
         audioStream = Self.makeStream(channel.url, picture: false)
         audioPictureOn = true
         offset = 0
+        initialOffset = 0
         audioPaused = false
         audioPausedAt = nil
         audio.play()
         ensureAudible()
         cancelAutoSync()
         if autoSyncOnStart { verifyPasses = 0; weakTries = 0; runSync(verify: false, after: 8) }
+    }
+
+    // MARK: Phase 7 — direct sync offset (-5…+5 s, 0.1 s steps)
+
+    /// Sets the sync offset directly: positive = the sound channel
+    /// lags the picture. Uses the same pause-hold as the manual
+    /// delay buttons (the lagging stream is held for the difference,
+    /// then both run on together), so a saved combo replays exactly
+    /// the delay its owner set. While a stream is paused the hold
+    /// still counts in wall-clock time — the paused stream was frozen
+    /// anyway — so the offset stays right when it resumes.
+    func setOffset(_ target: Double) {
+        if recording { cancelManual() }
+        let rounded = (target * 10).rounded() / 10
+        let value = min(5, max(-5, rounded))
+        let delta = value - offset
+        guard abs(delta) >= 0.05 else { offset = value; return }
+        offset = value
+        hold(isAudio: delta > 0, seconds: abs(delta))
+    }
+
+    /// Back to both channels in step (no delay either way).
+    func resetOffset() { setOffset(0) }
+
+    /// One 0.1 s step towards (or away from) the sound lagging.
+    func nudgeOffset(by step: Double) { setOffset(offset + step) }
+
+    // MARK: Phase 7 — pause both together, volumes per source
+
+    /// Pause/resume both streams together. Pausing the picture pauses
+    /// the commentator too, so the two never drift apart while you
+    /// are away — the single-stream toggles in the panel stay for
+    /// sync work only. (Each toggle accounts its own paused time, so
+    /// pausing and resuming both together leaves the offset as it was.)
+    var allPaused: Bool { videoPaused && audioPaused }
+
+    func toggleAll() {
+        if recording { cancelManual() }
+        if videoPaused && audioPaused {
+            toggleVideo()
+            toggleAudio()
+        } else {
+            if !videoPaused { toggleVideo() }
+            if !audioPaused { toggleAudio() }
+        }
+    }
+
+    /// Steps of 10%, clamped to 0…100%.
+    func changeVideoVolume(by delta: Float) {
+        videoVolume = min(1, max(0, ((videoVolume + delta) * 10).rounded() / 10))
     }
 
     // MARK: Pause / resume each source
@@ -400,6 +482,11 @@ final class DualPlaybackController {
                 try? await Task.sleep(for: .seconds(1))
                 audio.setMuted(false)
                 audio.setVolume(volume)
+                // Phase 7: the picture channel is audible only when
+                // its own volume is above zero — otherwise it stays
+                // muted, as before.
+                video.setMuted(videoVolume <= 0)
+                if videoVolume > 0 { video.setVolume(videoVolume) }
             }
         }
     }
@@ -429,6 +516,9 @@ struct DualPlayerView: View {
     @State private var toast: String?
     @State private var toastTask: Task<Void, Never>?
     @State private var choosingAudio = false
+    /// Phase 7: saving this pairing, and reopening a saved one.
+    @State private var showSaveCombo = false
+    @State private var showCombos = false
     @FocusState private var catcherFocused: Bool
     /// Which panel button the remote is on (panel open = the remote moves between buttons).
     @FocusState private var focusedControl: String?
@@ -442,12 +532,33 @@ struct DualPlayerView: View {
     init(request: DualRequest, controller: DualPlaybackController? = nil, onClose: (() -> Void)? = nil) {
         self.request = request
         self.onClose = onClose
-        _controller = State(initialValue: controller ?? DualPlaybackController(video: request.video, audio: request.audio))
+        // Phase 7: a saved combo replays its own offset and volumes.
+        _controller = State(initialValue: controller ?? DualPlaybackController(
+            video: request.video, audio: request.audio,
+            offset: request.offset, videoVolume: request.videoVolume, audioVolume: request.audioVolume))
     }
 
     private func close() {
         controller.stop()
         if let onClose { onClose() } else { dismiss() }
+    }
+
+    /// Phase 7: reopen a saved combo — the current dual screen closes
+    /// first, then the combo opens with its own sync offset and
+    /// volumes (the same 600 ms hand-off the audio picker uses).
+    private func openCombo(_ combo: DualAudioCombo) {
+        guard let pair = DualAudioComboStore.shared.resolve(combo, in: iptv.allChannels) else {
+            flash("تعذّر فتح التركيبة — رابط إحدى القناتين لم يعد صالحاً")
+            return
+        }
+        showCombos = false
+        close()
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(600))
+            iptv.dual = DualRequest(video: pair.video, audio: pair.audio,
+                                    offset: combo.offset, videoVolume: combo.videoVolume,
+                                    audioVolume: combo.audioVolume)
+        }
     }
 
     /// Side by side while syncing, the picture channel alone afterwards.
@@ -565,9 +676,11 @@ struct DualPlayerView: View {
         }
         .background(Color.black)
         .onPlayPause {
-            controller.toggleAudio()
-            flash(controller.audioPaused ? "⏸ قناة الصوت متوقفة — اضغط مرة أخرى عند التطابق"
-                                         : "▶️ الصوت يعمل — \(controller.offsetText)")
+            // Phase 7: one press pauses the picture AND the
+            // commentator, so the two never drift apart.
+            controller.toggleAll()
+            flash(controller.allPaused ? "⏸ الصورة والصوت متوقفان معاً"
+                                       : "▶️ الصورة والصوت يعملان — \(controller.offsetText)")
             if panelVisible { scheduleHide() }
         }
         .onExitCommand {
@@ -620,6 +733,17 @@ struct DualPlayerView: View {
                 flash("🔊 الصوت من: \(channel.name)")
             }
         }
+        // Phase 7: save this pairing, or reopen a saved one.
+        .sheet(isPresented: $showSaveCombo) {
+            DualComboSaveSheet(video: controller.videoChannel, audio: controller.audioChannel,
+                               offset: controller.offset, videoVolume: controller.videoVolume,
+                               audioVolume: controller.volume) {
+                flash("✓ حُفظت التركيبة")
+            }
+        }
+        .sheet(isPresented: $showCombos) {
+            DualComboListSheet { combo in openCombo(combo) }
+        }
         .animation(.smooth(duration: 0.35), value: panelVisible)
         .animation(.smooth(duration: 0.25), value: toast)
     }
@@ -634,9 +758,10 @@ struct DualPlayerView: View {
         case .up: controller.changeVolume(by: 0.1); flash("🔊 الصوت \(Int(controller.volume * 100))٪")
         case .down: controller.changeVolume(by: -0.1); flash("🔉 الصوت \(Int(controller.volume * 100))٪")
         case .playPause:
-            controller.toggleAudio()
-            flash(controller.audioPaused ? "⏸ قناة الصوت متوقفة — اضغط مرة أخرى عند التطابق"
-                                         : "▶️ الصوت يعمل — \(controller.offsetText)")
+            // Phase 7: one press pauses the picture AND the commentator.
+            controller.toggleAll()
+            flash(controller.allPaused ? "⏸ الصورة والصوت متوقفان معاً"
+                                       : "▶️ الصورة والصوت يعملان — \(controller.offsetText)")
         case .exit:
             close()
         case .info:
@@ -648,9 +773,9 @@ struct DualPlayerView: View {
 
     private var shortcutsHint: String {
         #if os(macOS)
-        "لوحة المفاتيح:  المسافة إيقاف/تشغيل قناة الصوت  ·  ← تأخير الصوت  ·  → تأخير الصورة  ·  ↑↓ مستوى الصوت  ·  Esc خروج"
+        "لوحة المفاتيح:  المسافة إيقاف/تشغيل الصورة والصوت معاً  ·  ← تأخير الصوت  ·  → تأخير الصورة  ·  ↑↓ مستوى صوت المعلق  ·  Esc خروج"
         #else
-        "القائمة ظاهرة: حرّك بالريموت بين الأزرار واضغط للاختيار · رجوع يخفيها  —  وهي مخفية: ⏯ إيقاف/تشغيل الصوت · ◀︎▶︎ تأخير · ▲▼ مستوى الصوت · اضغط لإظهارها"
+        "القائمة ظاهرة: حرّك بالريموت بين الأزرار واضغط للاختيار · رجوع يخفيها  —  وهي مخفية: ⏯ إيقاف/تشغيل الصورة والصوت معاً · ◀︎▶︎ تأخير · ▲▼ مستوى صوت المعلق · اضغط لإظهارها"
         #endif
     }
 
@@ -660,7 +785,14 @@ struct DualPlayerView: View {
                 Label(controller.videoChannel.name, systemImage: "tv")
                 Label(controller.audioChannel.name, systemImage: "speaker.wave.2.fill")
                 Spacer()
-                Label("\(Int((controller.volume * 100).rounded()))٪",
+                // Phase 7: both volumes in view — the picture channel
+                // (0% = muted) and the commentator channel.
+                Label("الصورة \(Int((controller.videoVolume * 100).rounded()))٪",
+                      systemImage: controller.videoVolume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
+                    .font(.headline)
+                    .foregroundStyle(Color.secondary)
+                    .contentTransition(.numericText())
+                Label("الصوت \(Int((controller.volume * 100).rounded()))٪",
                       systemImage: controller.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
                     .font(.headline)
                     .foregroundStyle(controller.volume == 0 ? Color.red : Color.secondary)
@@ -692,15 +824,52 @@ struct DualPlayerView: View {
                             controller.syncing ? "xmark.circle" : "wand.and.stars") { controller.startAutoSync() }
                 }
                 control("تفاصيل البث", "info.circle") { info.toggle() }
+                // Phase 7: one press pauses picture AND sound together.
+                control(controller.allPaused ? "تشغيل الكل" : "إيقاف الكل", "pause.circle.fill") {
+                    controller.toggleAll()
+                    flash(controller.allPaused ? "⏸ الصورة والصوت متوقفان معاً"
+                                               : "▶️ الصورة والصوت يعملان — \(controller.offsetText)")
+                }
                 control(controller.videoPaused ? "تشغيل الصورة" : "إيقاف الصورة",
                         controller.videoPaused ? "play.fill" : "pause.fill") { controller.toggleVideo() }
                 control(controller.audioPaused ? "تشغيل الصوت" : "إيقاف الصوت",
                         controller.audioPaused ? "play.fill" : "pause.fill") { controller.toggleAudio() }
+                // Phase 7: set the sync offset directly (-5…+5 s, 0.1 s steps).
+                control("إزاحة −0.1 ث", "minus.circle.fill") {
+                    controller.nudgeOffset(by: -0.1)
+                    flash("الإزاحة: \(controller.offsetText)")
+                }
+                control("إزاحة +0.1 ث", "plus.circle.fill") {
+                    controller.nudgeOffset(by: 0.1)
+                    flash("الإزاحة: \(controller.offsetText)")
+                }
+                control("تصفير الإزاحة", "arrow.counterclockwise.circle.fill") {
+                    controller.resetOffset()
+                    flash("الإزاحة: \(controller.offsetText)")
+                }
                 control("تأخير الصوت", "speaker.wave.2.circle") { controller.delayAudio() }
                 control("تأخير الصورة", "film") { controller.delayVideo() }
                 control("الخطوة \(stepText)", "ruler") { controller.cycleStep() }
-                control("−", "speaker.minus.fill") { controller.changeVolume(by: -0.1) }
-                control("+", "speaker.plus.fill") { controller.changeVolume(by: 0.1) }
+                // Phase 7: a volume for each source, not just the commentator.
+                control("صوت الصورة −", "speaker.wave.1.fill") {
+                    controller.changeVideoVolume(by: -0.1)
+                    flash("🔊 صوت الصورة \(Int((controller.videoVolume * 100).rounded()))٪")
+                }
+                control("صوت الصورة +", "speaker.wave.3.fill") {
+                    controller.changeVideoVolume(by: 0.1)
+                    flash("🔊 صوت الصورة \(Int((controller.videoVolume * 100).rounded()))٪")
+                }
+                control("صوت المعلق −", "speaker.minus.fill") {
+                    controller.changeVolume(by: -0.1)
+                    flash("🔊 صوت المعلق \(Int((controller.volume * 100).rounded()))٪")
+                }
+                control("صوت المعلق +", "speaker.plus.fill") {
+                    controller.changeVolume(by: 0.1)
+                    flash("🔊 صوت المعلق \(Int((controller.volume * 100).rounded()))٪")
+                }
+                // Phase 7: save this pairing, or reopen a saved one.
+                control("حفظ التركيبة", "bookmark.fill") { showSaveCombo = true }
+                control("تركيباتي (\(DualAudioComboStore.shared.combos.count))", "list.bullet") { showCombos = true }
                 control("قناة صوت أخرى", "arrow.triangle.2.circlepath") { choosingAudio = true }
             }
             .padding(.vertical, 20)
@@ -856,5 +1025,102 @@ private struct DualControlTile: View {
         .scaleEffect(focused ? 1.1 : 1)
         .shadow(color: .black.opacity(focused ? 0.5 : 0), radius: 14, y: 8)
         .animation(.easeOut(duration: 0.15), value: focused)
+    }
+}
+
+/// Phase 7: name and save the current picture+sound pairing.
+/// Internal (not private) so the channel menu can open the list sheet too.
+struct DualComboSaveSheet: View {
+    let video: Channel
+    let audio: Channel
+    let offset: Double
+    let videoVolume: Float
+    let audioVolume: Float
+    var onSaved: () -> Void = {}
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("اسم التركيبة") {
+                    TextField("مثال: مباراة الهلال — معلق عربي", text: $name)
+                }
+                Section {
+                    Text("الصورة: \(video.name)")
+                    Text("الصوت: \(audio.name)")
+                    Text("الإزاحة: \(offsetText) · صوت الصورة \(Int((videoVolume * 100).rounded()))٪ · صوت المعلق \(Int((audioVolume * 100).rounded()))٪")
+                }
+                Section {
+                    Button("حفظ التركيبة") {
+                        DualAudioComboStore.shared.save(name: name, video: video, audio: audio,
+                                                        offset: offset, videoVolume: videoVolume,
+                                                        audioVolume: audioVolume)
+                        onSaved()
+                        dismiss()
+                    }
+                    Button("إلغاء", role: .cancel) { dismiss() }
+                }
+            }
+            .navigationTitle("حفظ التركيبة")
+        }
+        .onAppear { if name.isEmpty { name = "\(video.name) + \(audio.name)" } }
+    }
+
+    private var offsetText: String {
+        if abs(offset) < 0.05 { return "متزامنتان" }
+        return offset > 0 ? "الصوت متأخر \(String(format: "%.1f", offset)) ث"
+                          : "الصورة متأخرة \(String(format: "%.1f", -offset)) ث"
+    }
+}
+
+/// Phase 7: saved picture+sound pairings — tap one to watch it again
+/// with its own sync offset and volumes. Internal so the channel menu
+/// can open it outside a dual session too.
+struct DualComboListSheet: View {
+    var onOpen: (DualAudioCombo) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if DualAudioComboStore.shared.combos.isEmpty {
+                    VStack(spacing: 16) {
+                        Image(systemName: "bookmark.slash").font(.largeTitle).foregroundStyle(.secondary)
+                        Text("لا توجد تركيبات محفوظة بعد")
+                        Text("من شاشة الصوت الثنائي اضغط «حفظ التركيبة» لحفظ الصورة والصوت الحاليين مع إزاحتهما ومستوى كل منهما.")
+                            .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    }
+                    .padding(40)
+                } else {
+                    List {
+                        ForEach(DualAudioComboStore.shared.combos) { combo in
+                            HStack(spacing: 16) {
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(combo.name).font(.headline).lineLimit(1)
+                                    Text("📺 \(combo.video.name)  ·  🔊 \(combo.audio.name)").font(.callout).lineLimit(1)
+                                    Text(combo.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                                }
+                                Spacer()
+                                Button { onOpen(combo) } label: {
+                                    Label("تشغيل", systemImage: "play.fill")
+                                }
+                                .buttonStyle(.borderedProminent)
+                                Button { DualAudioComboStore.shared.delete(combo) } label: {
+                                    Label("حذف", systemImage: "trash")
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(.red)
+                            }
+                            .padding(.vertical, 6)
+                        }
+                    }
+                }
+            }
+            .navigationTitle("تركيباتي المحفوظة")
+            .toolbar {
+                Button("إغلاق") { dismiss() }
+            }
+        }
     }
 }

@@ -20,16 +20,16 @@ struct TheGridGame: View {
             HStack(alignment: .top, spacing: px(46)) {
                 board
                 VStack(alignment: .leading, spacing: px(18)) {
-                    GameStatusBar(score: "الصح \(answers.count) / ٩ · \(points.formatted()) نقطة")
+                    GameStatusBar(score: "الصحيح \(answers.count) / ٩ · \(points.formatted()) نقطة")
                     Text("مستوى \(level.arabic)").font(.system(size: px(22), weight: .bold))
                     if revealed {
-                        ResultBanner(title: answers.count == 9 ? "كاملة! 🔥" : "انتهت الجولة", detail: "جمعت \(points.formatted()) نقطة — الخانات الفاضية فيها إجابات صحيحة")
+                        ResultBanner(title: answers.count == 9 ? "كاملة! 🔥" : "انتهت الجولة", detail: "جمعت \(points.formatted()) نقطة — الخانات الفارغة فيها إجابات صحيحة")
                     } else if let s = selected {
                         Text("\(rows[s / 3].label) + \(cols[s % 3].label)").font(.system(size: px(22))).foregroundStyle(Theme.yellow)
                         AnswerBox(pool: db.players) { p in guess(p, cell: s) }
-                        if wrong == s { Text("لا، هذا ما يجمع الشرطين (أو استخدمته قبل)").foregroundStyle(QuizStyle.bad) }
+                        if wrong == s { Text("لا، هذا اللاعب لا يجمع الشرطين (أو استخدمته من قبل)").foregroundStyle(QuizStyle.bad) }
                     } else {
-                        Text("اختار خانة، واكتب لاعب يجمع شرط الصف وشرط العمود. كل لاعب مرة وحدة بس.")
+                        Text("اختر خانة، واكتب اسم لاعب يجمع شرط الصف وشرط العمود. كل لاعب مرة واحدة فقط.")
                             .font(.system(size: px(21))).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                     HStack(spacing: px(20)) {
@@ -42,10 +42,10 @@ struct TheGridGame: View {
             }
         } else {
             VStack(alignment: .leading, spacing: px(30)) {
-                RulesCard(rules: [("إزاي تلعب", "كل خانة ليها شرطين: اللي فوقها واللي جنبها. اكتب لاعب يجمع الاتنين — بالعربي أو الإنجليزي أو بصوتك."),
+                RulesCard(rules: [("كيف تلعب", "كل خانة لها شرطان: الذي فوقها والذي بجانبها. اكتب اسم لاعب يجمع الشرطين — بالعربية أو الإنجليزية أو بصوتك."),
                                   ("المحاولات", "محاولات مفتوحة. لو وقفت، استسلم وتشوف إجابات للخانات الفاضية."),
                                   ("النقاط", "كل خانة بنقطة، والمجموع يتضرب في المستوى.")])
-                LevelPicker(levels: QuizLevel.allCases, blurbs: [.easy: "أشهر الأندية، وكل خانة ليها إجابات كتير", .medium: "أندية وجنسيات", .hard: "أي نادي وأي شرط"]) { start($0) }
+                LevelPicker(levels: QuizLevel.allCases, blurbs: [.easy: "أشهر الأندية، ولكل خانة إجابات كثيرة", .medium: "أندية وجنسيات", .hard: "أي نادي وأي شرط"]) { start($0) }
             }
         }
     }
@@ -132,26 +132,26 @@ struct Top10Game: View {
                 VStack(alignment: .leading, spacing: px(18)) {
                     GameStatusBar(score: "\(found.count) / \(list.items.count) · \(points.formatted()) نقطة", lives: (maxMistakes - mistakes, maxMistakes))
                     if over {
-                        ResultBanner(title: found.count == list.items.count ? "القائمة كاملة! 🔥" : "خلصت المحاولات", detail: "جمعت \(points.formatted()) نقطة", good: found.count >= list.items.count / 2)
+                        ResultBanner(title: found.count == list.items.count ? "القائمة كاملة! 🔥" : "انتهت المحاولات", detail: "جمعت \(points.formatted()) نقطة", good: found.count >= list.items.count / 2)
                     } else if list.kind == "club" {
                         ClubAnswerBox { guess($0) }
                     } else {
                         AnswerBox(pool: QuizDB.shared.players) { guess($0.id) }
                     }
-                    if let lastWrong, !over { Text("«\(lastWrong)» مش في القائمة").foregroundStyle(QuizStyle.bad) }
+                    if let lastWrong, !over { Text("«\(lastWrong)» ليس في القائمة").foregroundStyle(QuizStyle.bad) }
                     HStack(spacing: px(20)) {
-                        if !over { Button("وقّف وشوف القائمة") { finish() } }
-                        Button("قائمة ثانية") { offset += 1; start(level) }
+                        if !over { Button("توقف وشاهد القائمة") { finish() } }
+                        Button("قائمة أخرى") { offset += 1; start(level) }
                         Button("غيّر المستوى") { self.level = nil }
                     }
                 }
             }
         } else {
             VStack(alignment: .leading, spacing: px(30)) {
-                RulesCard(rules: [("إزاي تلعب", "قدامك قايمة فيها ١٠ أسامي (أحيانًا أكثر لو فيه تعادل). اكتب أي اسم منهم، ولو صح يظهر في مكانه."),
-                                  ("المستويات", "سهل: أول حروف كل اسم ظاهرة و٥ غلطات. صعب: من غير حروف و٣ غلطات، والعلم جنب كل خانة."),
+                RulesCard(rules: [("كيف تلعب", "أمامك قائمة فيها ١٠ أسماء (وأحيانًا أكثر عند التعادل). اكتب أي اسم منها، وإن كان صحيحًا يظهر في مكانه."),
+                                  ("المستويات", "سهل: الحروف الأولى من كل اسم ظاهرة و٥ أخطاء. صعب: من دون حروف و٣ أخطاء، والعلم بجانب كل خانة."),
                                   ("النقاط", "نقطة لكل اسم، ×١ في السهل و×١٫٥ في الصعب.")])
-                LevelPicker(levels: [.easy, .hard], blurbs: [.easy: "أول حروف كل اسم ظاهرة، و٥ غلطات", .hard: "من غير حروف، و٣ غلطات"]) { start($0) }
+                LevelPicker(levels: [.easy, .hard], blurbs: [.easy: "الحروف الأولى من كل اسم ظاهرة، و٥ أخطاء", .hard: "من دون حروف، و٣ أخطاء"]) { start($0) }
             }
         }
     }
@@ -222,8 +222,8 @@ struct CareerPathGame: View {
                     HStack(spacing: px(20)) {
                         PlayerPhoto(player: p, size: px(130))
                         VStack(alignment: .leading) {
-                            ResultBanner(title: results.last ?? 0 > 0 ? "صح! \(p.name)" : "اللاعب هو \(p.name)", detail: "\(p.nation) · \(p.positionArabic)", good: results.last ?? 0 > 0)
-                            Button(index == players.count - 1 ? "النتيجة" : "اللاعب الجاي") { next() }
+                            ResultBanner(title: results.last ?? 0 > 0 ? "صحيح! \(p.name)" : "اللاعب هو \(p.name)", detail: "\(p.nation) · \(p.positionArabic)", good: results.last ?? 0 > 0)
+                            Button(index == players.count - 1 ? "النتيجة" : "اللاعب التالي") { next() }
                         }
                     }
                 } else {
@@ -231,11 +231,11 @@ struct CareerPathGame: View {
                         Text("تلميح: \(NameMatcher.initials(p)) · \(p.nation)").font(.system(size: px(24), weight: .semibold)).foregroundStyle(QuizStyle.blue)
                     }
                     AnswerBox(pool: QuizDB.shared.players) { guess($0) }
-                    if let lastWrong { Text("«\(lastWrong)» غلط").foregroundStyle(QuizStyle.bad) }
+                    if let lastWrong { Text("«\(lastWrong)» خطأ").foregroundStyle(QuizStyle.bad) }
                 }
             } else if !players.isEmpty {
-                ResultBanner(title: "النتيجة: \(results.reduce(0, +).formatted()) من ٥", detail: "ارجع بكرة لخمسة لاعبين جدد", good: results.reduce(0, +) >= 2.5)
-                Button("خمسة لاعبين غيرهم") { offset += 1; start() }
+                ResultBanner(title: "النتيجة: \(results.reduce(0, +).formatted()) من ٥", detail: "عُد غدًا لخمسة لاعبين جدد", good: results.reduce(0, +) >= 2.5)
+                Button("خمسة لاعبين آخرين") { offset += 1; start() }
             }
         }
         .onAppear { if players.isEmpty { start() } }
@@ -322,7 +322,7 @@ struct PitchView<Cell: View>: View {
     }
 }
 
-// MARK: - Whose XI? (تشكيلة مين؟)
+// MARK: - Whose XI? (تشكيلة من؟)
 
 struct WhoseXIGame: View {
     @State private var xis: [QXI] = []
@@ -348,24 +348,24 @@ struct WhoseXIGame: View {
                 .frame(width: px(820))
                 VStack(alignment: .leading, spacing: px(18)) {
                     GameStatusBar(score: "الفريق \(index + 1) من \(xis.count) · \(results.reduce(0, +)) نقطة", lives: (3 - misses, 3))
-                    Text("١١ علم في الملعب: مين الفريق؟").font(.system(size: px(26), weight: .bold))
+                    Text("١١ علمًا في الملعب: من الفريق؟").font(.system(size: px(26), weight: .bold))
                     if misses >= 1 || solved != nil { Text("السنة: \(String(xi.year))").font(.system(size: px(24), weight: .semibold)).foregroundStyle(QuizStyle.blue) }
                     if misses >= 2 || solved != nil { Text("المباراة: \(xi.match) — \(xi.comp)").font(.system(size: px(22))).foregroundStyle(QuizStyle.blue) }
                     if let solved {
                         HStack(spacing: px(16)) {
                             ClubCrest(key: xi.team, size: px(90))
-                            ResultBanner(title: solved ? "صح! \(QuizDB.shared.clubName(xi.team))" : "الفريق: \(QuizDB.shared.clubName(xi.team))", detail: "", good: solved)
+                            ResultBanner(title: solved ? "صحيح! \(QuizDB.shared.clubName(xi.team))" : "الفريق: \(QuizDB.shared.clubName(xi.team))", detail: "", good: solved)
                         }
-                        Button(index == xis.count - 1 ? "النتيجة" : "الفريق الجاي") { next() }
+                        Button(index == xis.count - 1 ? "النتيجة" : "الفريق التالي") { next() }
                     } else {
                         ClubAnswerBox { guess($0) }
-                        if !wrongClubs.isEmpty { Text("مو: " + wrongClubs.map { QuizDB.shared.clubName($0) }.joined(separator: "، ")).foregroundStyle(QuizStyle.bad) }
+                        if !wrongClubs.isEmpty { Text("ليس: " + wrongClubs.map { QuizDB.shared.clubName($0) }.joined(separator: "، ")).foregroundStyle(QuizStyle.bad) }
                     }
                 }
             } else if !xis.isEmpty {
                 VStack(alignment: .leading, spacing: px(20)) {
-                    ResultBanner(title: "النتيجة: \(results.reduce(0, +)) من \(xis.count * 3)", detail: "٣ نقاط من غير مساعدة، ٢ بعد السنة، ١ بعد المباراة")
-                    Button("٣ فرق غيرها") { offset += 1; start() }
+                    ResultBanner(title: "النتيجة: \(results.reduce(0, +)) من \(xis.count * 3)", detail: "٣ نقاط من دون مساعدة، ٢ بعد السنة، ١ بعد المباراة")
+                    Button("٣ فرق أخرى") { offset += 1; start() }
                 }
             }
         }
@@ -422,18 +422,18 @@ struct NameXIGame: View {
                         ClubCrest(key: xi.team, size: px(80))
                         VStack(alignment: .leading) {
                             Text(xi.match).font(.system(size: px(26), weight: .heavy))
-                            Text("\(xi.comp) \(String(xi.year)) — سمّ الـ١١ اللي بدأوا").font(.system(size: px(19))).foregroundStyle(.secondary)
+                            Text("\(xi.comp) \(String(xi.year)) — اذكر الـ١١ الذين بدأوا").font(.system(size: px(19))).foregroundStyle(.secondary)
                         }
                     }
                     if over {
-                        ResultBanner(title: found.count == 11 ? "سمّيت التشكيلة كاملة! 🔥" : "عرفت \(found.count) من ١١", detail: "", good: found.count >= 6)
+                        ResultBanner(title: found.count == 11 ? "ذكرت التشكيلة كاملة! 🔥" : "عرفت \(found.count) من ١١", detail: "", good: found.count >= 6)
                     } else {
                         AnswerBox(pool: QuizDB.shared.players) { guess($0) }
-                        if let lastWrong { Text("«\(lastWrong)» ما بدأ هذي المباراة").foregroundStyle(QuizStyle.bad) }
+                        if let lastWrong { Text("«\(lastWrong)» لم يبدأ هذه المباراة").foregroundStyle(QuizStyle.bad) }
                     }
                     HStack(spacing: px(20)) {
                         if !over { Button("استسلم") { finish() } }
-                        Button("مباراة ثانية") { offset += 1; start() }
+                        Button("مباراة أخرى") { offset += 1; start() }
                     }
                 }
             }

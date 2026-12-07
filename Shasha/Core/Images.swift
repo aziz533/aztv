@@ -42,7 +42,10 @@ actor ImagePipeline {
 
         let session = self.session
         let task = Task<CGImage?, Never>.detached(priority: .userInitiated) {
-            guard let (data, _) = try? await session.data(from: url) else { return nil }
+            // Phase 6: a 404 (e.g. a player photo that was never published)
+            // must not be decoded as an image — it stays a placeholder.
+            guard let (data, response) = try? await session.data(from: url),
+                  (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
             return Self.downsample(data, maxPixel: maxPixel)
         }
         inFlight[key] = task

@@ -38,6 +38,8 @@ private struct PlaylistView: View {
     let others: [Playlist]
     @Binding var selectedId: UUID?
     @Environment(IPTVStore.self) private var iptv
+    /// Phase 6 scroll fix: keyboard arrows / wheel position (Mac) and PageUp/Down.
+    @State private var scrollPoint = CGPoint.zero
 
     private let columns = [GridItem(.adaptive(minimum: px(380), maximum: px(380)), spacing: px(40))]
 
@@ -92,6 +94,7 @@ private struct PlaylistView: View {
             }
             .padding(.bottom, 60)
         }
+        .verticalScrollInput(point: $scrollPoint)
         .task { await iptv.load(playlist) }
     }
 }
@@ -136,6 +139,8 @@ struct ChannelGridView: View {
     let route: GroupRoute
     @Environment(IPTVStore.self) private var iptv
     @Environment(AppStore.self) private var store
+    /// Phase 6 scroll fix: keyboard arrows / wheel position (Mac) and PageUp/Down.
+    @State private var scrollPoint = CGPoint.zero
 
     private var channels: [Channel] {
         guard let group = route.group else { return iptv.channels[route.playlistId] ?? [] }
@@ -169,6 +174,7 @@ struct ChannelGridView: View {
             }
             .padding(.vertical, 30)
         }
+        .verticalScrollInput(point: $scrollPoint)
     }
 }
 
@@ -199,6 +205,7 @@ struct NowNextRow: View {
                 }
                 .scrollClipDisabled()
             }
+            .rowFocusSection()
             .task { await load() }
         }
     }
@@ -470,6 +477,8 @@ struct ChannelGrid: View {
 struct ChannelCard: View {
     let channel: Channel
     @Environment(IPTVStore.self) private var iptv
+    /// Phase 7: reopen a saved Dual Audio combo from the channel menu.
+    @State private var showCombos = false
 
     var body: some View {
         VStack(spacing: 14) {
@@ -494,6 +503,13 @@ struct ChannelCard: View {
                 } label: {
                     Label("تشغيل الصورة مع صوت قناة أخرى", systemImage: "speaker.wave.2.bubble")
                 }
+                // Phase 7: saved picture+sound pairings, reachable
+                // without starting a dual session first.
+                Button {
+                    showCombos = true
+                } label: {
+                    Label("تركيبات الصوت الثنائي المحفوظة", systemImage: "bookmark")
+                }
                 Button {
                     iptv.toggleFavorite(channel)
                 } label: {
@@ -511,6 +527,19 @@ struct ChannelCard: View {
                 .lineLimit(2)
                 .multilineTextAlignment(.center)
                 .frame(width: px(300))
+        }
+        // Phase 7: open a saved combo straight from the channel menu.
+        .sheet(isPresented: $showCombos) {
+            DualComboListSheet { combo in
+                guard let pair = DualAudioComboStore.shared.resolve(combo, in: iptv.allChannels) else { return }
+                showCombos = false
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(450))
+                    iptv.dual = DualRequest(video: pair.video, audio: pair.audio,
+                                            offset: combo.offset, videoVolume: combo.videoVolume,
+                                            audioVolume: combo.audioVolume)
+                }
+            }
         }
     }
 }

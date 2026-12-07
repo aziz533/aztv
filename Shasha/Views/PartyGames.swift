@@ -6,7 +6,7 @@ enum Helper: String, CaseIterable, Identifiable {
     case double, reduce, block, call, two, change, choices, bomb, hint
     var id: String { rawValue }
     var title: String {
-        ["double": "دبلها", "reduce": "تخفيف", "block": "الحظر", "call": "اتصال بصديق", "two": "إجابتين",
+        ["double": "ضاعفها", "reduce": "تخفيف", "block": "الحظر", "call": "اتصال بصديق", "two": "إجابتين",
          "change": "تغيير السؤال", "choices": "اختيارات", "bomb": "القنبلة", "hint": "التلميح"][rawValue]!
     }
     var icon: String {
@@ -16,15 +16,15 @@ enum Helper: String, CaseIterable, Identifiable {
     }
     var detail: String {
         switch self {
-        case .double: return "قبل اختيار السؤال: لو جوابكم صح تنحسب النقاط مضاعفة."
-        case .reduce: return "قبل اختيار المربع: مربع متوسط أو صعب تنزل صعوبته درجة."
+        case .double: return "قبل اختيار السؤال: إن كانت إجابتكم صحيحة تُحسب النقاط مضاعفة."
+        case .reduce: return "قبل اختيار المربع: مربع متوسط أو صعب تنخفض صعوبته درجة."
         case .block: return "داخل السؤال: تمنعون الفريق الثاني من الإجابة."
-        case .call: return "اتصلوا بأي شخص، ومعكم دقيقة وحدة."
-        case .two: return "قدّموا إجابتين، وإذا وحدة صح تنحسب لكم."
-        case .change: return "سؤال ثاني من نفس التصنيف والصعوبة."
+        case .call: return "اتصلوا بأي شخص، ومعكم دقيقة واحدة."
+        case .two: return "قدّموا إجابتين، وإن كانت إحداهما صحيحة تُحسب لكم."
+        case .change: return "سؤال آخر من نفس التصنيف والصعوبة."
         case .choices: return "تظهر ٤ اختيارات وتختارون منها."
-        case .bomb: return "السؤال يروح للفريق الثاني: صح ياخذ، غلط يخسر."
-        case .hint: return "تلميح يقربكم من الجواب بدون ما يكشفه."
+        case .bomb: return "السؤال ينتقل إلى الفريق الثاني: إن أجاب إجابة صحيحة أخذ النقاط، وإن أخطأ خسرها."
+        case .hint: return "تلميح يقرّبكم من الجواب من دون أن يكشفه."
         }
     }
 }
@@ -172,11 +172,11 @@ struct PartyQuestion: View {
                         Text(question.a).font(.system(size: px(48), weight: .black)).foregroundStyle(QuizStyle.green)
                     }
                 }
-                Text(bombTarget != nil ? "\(teams[bombTarget!].name) جاوب صح؟" : "مين جاب الجواب الصح؟").font(.system(size: px(24), weight: .bold))
+                Text(bombTarget != nil ? "\(teams[bombTarget!].name) أجاب إجابة صحيحة؟" : "من أجاب إجابة صحيحة؟").font(.system(size: px(24), weight: .bold))
                 HStack(spacing: px(18)) {
                     if let t = bombTarget {
-                        Button("صح ✓") { finish(winner: t) }.tint(QuizStyle.green)
-                        Button("غلط ✗") { finish(winner: nil) }.tint(QuizStyle.bad)
+                        Button("صحيح ✓") { finish(winner: t) }.tint(QuizStyle.green)
+                        Button("خطأ ✗") { finish(winner: nil) }.tint(QuizStyle.bad)
                     } else {
                         ForEach(teams.indices, id: \.self) { i in
                             if !(blocked && i != current) { Button(teams[i].name) { finish(winner: i) }.tint(partyColors[i]) }
@@ -187,7 +187,7 @@ struct PartyQuestion: View {
             } else {
                 if choosingBomb {
                     HStack(spacing: px(16)) {
-                        Text("ترمونها على مين؟").font(.system(size: px(22)))
+                        Text("على من ترمونها؟").font(.system(size: px(22)))
                         ForEach(teams.indices.filter { $0 != current }, id: \.self) { i in
                             Button(teams[i].name) { bombTarget = i; choosingBomb = false; use(.bomb) }.tint(partyColors[i])
                         }
@@ -314,7 +314,7 @@ struct QuestionBoardGame: View {
             }
             Spacer()
             if teams[turn].has(.double) {
-                Button { doubleArmed.toggle() } label: { Label(doubleArmed ? "دبلها مفعّلة ✓" : "دبلها للسؤال الجاي", systemImage: Helper.double.icon) }
+                Button { doubleArmed.toggle() } label: { Label(doubleArmed ? "المضاعفة مفعّلة ✓" : "ضاعف نقاط السؤال التالي", systemImage: Helper.double.icon) }
                     .tint(doubleArmed ? Theme.yellow : nil)
             }
         }
@@ -355,9 +355,9 @@ struct QuestionBoardGame: View {
         return VStack(spacing: px(30)) {
             Text(winners.count > 1 ? "تعادل!" : "الفائز: \(winners[0].name) 🏆").font(.system(size: px(64), weight: .black)).foregroundStyle(Theme.yellow)
             ForEach(teams) { t in Text("\(t.name): \(t.score)").font(.system(size: px(34), weight: .bold)) }
-            Text("الكل يعتبر فائز ما دام الكل انبسط 😄").foregroundStyle(.secondary)
+            Text("الكل فائز ما دام الجميع مستمتعًا 😄").foregroundStyle(.secondary)
             HStack(spacing: px(20)) {
-                Button("جولة ثانية بنفس الفرق") { for i in teams.indices { teams[i].score = 0; teams[i].used = [] }; build(); turn = 0 }
+                Button("جولة أخرى بنفس الفرق") { for i in teams.indices { teams[i].score = 0; teams[i].used = [] }; build(); turn = 0 }
                 Button("فرق جديدة") { teams = [] }
             }
         }
@@ -416,7 +416,7 @@ struct ThreeThreesGame: View {
     var body: some View {
         if teams.isEmpty {
             VStack(alignment: .leading, spacing: px(14)) {
-                Text("٧ فئات توزّع عشوائيًا على ٦٠ مربع. الجواب الصح يعطيكم مربع، وأول فريق يكمّل ٣ ثلاثيات يفوز.")
+                Text("٧ فئات توزَّع عشوائيًا على ٦٠ مربعًا. الإجابة الصحيحة تمنحكم مربعًا، وأول فريق يكمل ٣ ثلاثيات يفوز.")
                     .font(.system(size: px(21))).foregroundStyle(.secondary)
                 PartySetup(title: "الثلاث ثلاثات", minTeams: 2, maxTeams: 4,
                            helpers: [.reduce, .block, .call, .two, .change, .choices, .bomb, .hint]) { t, s in
@@ -458,7 +458,7 @@ struct ThreeThreesGame: View {
             if let winner {
                 Text(winner.count == 1 ? "الفائز: \(teams[winner[0]].name) 🏆" : "تعادل!").font(.system(size: px(44), weight: .black)).foregroundStyle(Theme.yellow)
                 HStack(spacing: px(20)) {
-                    Button("جولة ثانية بنفس الفرق") { for i in teams.indices { teams[i].used = [] }; build(); turn = 0 }
+                    Button("جولة أخرى بنفس الفرق") { for i in teams.indices { teams[i].used = [] }; build(); turn = 0 }
                     Button("فرق جديدة") { teams = [] }
                 }
             }
@@ -467,8 +467,8 @@ struct ThreeThreesGame: View {
             }
             .environment(\.layoutDirection, .leftToRight)
             HStack(spacing: px(24)) {
-                legend(QuizStyle.green, "سهل"); legend(Theme.yellow, "متوسط: جنب مربع مأخوذ"); legend(QuizStyle.bad, "صعب: يكمّل ثلاثية")
-                legend(.gray, "جدار: ٣ أسئلة ما انجاوبت")
+                legend(QuizStyle.green, "سهل"); legend(Theme.yellow, "متوسط: بجانب مربع مأخوذ"); legend(QuizStyle.bad, "صعب: يكمل ثلاثية")
+                legend(.gray, "جدار: ٣ أسئلة لم تُجَب")
             }
             .font(.system(size: px(16)))
         }

@@ -4,44 +4,66 @@ import SwiftUI
 
 enum FootballGame: String, CaseIterable, Identifiable {
     case grid, top10, career, whoseXI, whoFits, nameXI, draw, regulars, rankSix, hex, board, threes, higherLower, badge, scout
+    case quiz, speed, penalties, champYear, topScorer, guessPhoto, posXI, nation
     var id: String { rawValue }
     var title: String {
         ["grid": "THE GRID", "top10": "TOP 10", "career": "CAREER PATH", "whoseXI": "WHOSE XI?", "whoFits": "WHO FITS",
          "nameXI": "NAME THE XI", "draw": "THE DRAW", "regulars": "REGULARS", "rankSix": "RANK SIX", "hex": "CONNECTIONS",
-         "board": "QUESTION BOARD", "threes": "THREE THREES", "higherLower": "HIGHER OR LOWER", "badge": "GUESS THE BADGE", "scout": "SCOUT"][rawValue]!
+         "board": "QUESTION BOARD", "threes": "THREE THREES", "higherLower": "HIGHER OR LOWER", "badge": "GUESS THE BADGE", "scout": "SCOUT",
+         "quiz": "FOOTBALL QUIZ", "speed": "SPEED QUIZ", "penalties": "PENALTIES", "champYear": "CHAMPION YEAR",
+         "topScorer": "TOP SCORER", "guessPhoto": "GUESS THE PHOTO", "posXI": "POSITION XI", "nation": "NATIONALITY"][rawValue]!
     }
     var arabic: String {
-        ["grid": "الشبكة", "top10": "توب ١٠", "career": "مسيرة لاعب", "whoseXI": "تشكيلة مين؟", "whoFits": "مين يجمعهم؟",
+        ["grid": "الشبكة", "top10": "توب ١٠", "career": "مسيرة لاعب", "whoseXI": "تشكيلة من؟", "whoFits": "من يجمعهم؟",
          "nameXI": "سمّ الـXI", "draw": "القرعة", "regulars": "العشرة", "rankSix": "رتّب الستة", "hex": "الخلية",
-         "board": "لوحة الأسئلة", "threes": "الثلاث ثلاثات", "higherLower": "أعلى ولا أقل", "badge": "خمّن الشعار", "scout": "الكشّاف"][rawValue]!
+         "board": "لوحة الأسئلة", "threes": "الثلاث ثلاثات", "higherLower": "أعلى ولا أقل", "badge": "خمّن الشعار", "scout": "الكشّاف",
+         "quiz": "اختبار المعلومات", "speed": "تحدي الدقيقة", "penalties": "ركلات الترجيح", "champYear": "بطل أي سنة؟",
+         "topScorer": "هداف الموسم", "guessPhoto": "خمّن اللاعب من الصورة", "posXI": "لاعب المركز", "nation": "جنسية اللاعب"][rawValue]!
     }
     var blurb: String {
         switch self {
-        case .grid: return "اكتب لاعب يجمع اللي فوق واللي جنبه، وهيتحط في الخانة. ٣ مستويات."
-        case .top10: return "سمّ اللاعبين اللي في القايمة. أي اسم مش فيها بغلطة."
-        case .career: return "٥ لاعبين من الأسهل للأصعب: من شعارات أنديته بالترتيب، اعرف مين."
+        case .grid: return "اكتب اسم لاعب يجمع الذي فوقه والذي بجانبه، ويوضع في الخانة. ٣ مستويات."
+        case .top10: return "اذكر اللاعبين في القائمة. أي اسم ليس فيها يحسب خطأ."
+        case .career: return "٥ لاعبين من الأسهل إلى الأصعب: من شعارات أنديته بالترتيب، اعرف من هو."
         case .whoseXI: return "١١ علم في الملعب: اعرف الفريق من جنسيات تشكيلته."
-        case .whoFits: return "٣ شروط و١٥ ثانية: سمّ لاعب يجمعهم. ٥ أسئلة."
-        case .nameXI: return "ماتش كبير: سمّ الـ١١ اللي بدأوه."
-        case .draw: return "١٦ لاعب: قسّمهم ٤ مجموعات كل ٤ يجمعهم شي. ٤ غلطات."
-        case .regulars: return "سمّ ١٠ لعبوا جنب لاعب النهارده."
+        case .whoFits: return "٣ شروط و١٥ ثانية: اذكر لاعبًا يجمعها. ٥ أسئلة."
+        case .nameXI: return "مباراة كبيرة: اذكر الـ١١ الذين بدأوها."
+        case .draw: return "١٦ لاعبًا: قسّمهم إلى ٤ مجموعات، كل ٤ يجمعهم شيء. ٤ أخطاء."
+        case .regulars: return "اذكر ١٠ لاعبين لعبوا بجانب لاعب اليوم."
         case .rankSix: return "رتّب ٦ حسب رقم في ٥ محاولات."
-        case .hex: return "لاعب ينوّر أكثر خانات لازقين في بعض، والنقط تتضاعف."
+        case .hex: return "لاعب يضيء أكثر خانات متجاورة، والنقاط تتضاعف."
         case .board: return "فريقين، ٦ تصنيفات و٣٦ سؤال، ووسائل مساعدة. للجمعات."
-        case .threes: return "٦٠ مربع: الجواب الصح يعطيك مربع، وأول فريق يكمّل ٣ ثلاثيات يفوز."
-        case .higherLower: return "نقاط فانتسي اللاعب الجاي أكثر ولا أقل؟ أول غلطة وتطلع."
+        case .threes: return "٦٠ مربعًا: الإجابة الصحيحة تمنحك مربعًا، وأول فريق يكمل ٣ ثلاثيات يفوز."
+        case .higherLower: return "نقاط فانتسي اللاعب التالي أكثر أم أقل؟ أول خطأ وتخرج."
         case .badge: return "جزء مكبّر من شعار نادي: اعرف النادي. ٥ شعارات."
-        case .scout: return "لاعب سرّي في البريميرليغ و٨ محاولات: كل اسم يوريك قريب ولا بعيد."
+        case .scout: return "لاعب سرّي في البريميرليغ و٨ محاولات: كل اسم يوضح لك إن كان قريبًا أم بعيدًا."
+        case .quiz: return "١٠ أسئلة معلومات من بنك الأسئلة: اختر الإجابة الصحيحة من ٤ اختيارات."
+        case .speed: return "٦٠ ثانية: أجب عن أكبر عدد من الأسئلة قبل انتهاء الوقت."
+        case .penalties: return "٥ ركلات: اختر زاوية التسديد قبل أن يتحرك الحارس."
+        case .champYear: return "٨ جولات: من بطل البطولة في هذه السنة؟ أو في أي سنة فاز هذا النادي؟"
+        case .topScorer: return "٨ جولات: من هداف الدوري في هذا الموسم؟"
+        case .guessPhoto: return "٥ لاعبين: الصورة ضبابية في البداية، وتتوضح مع كل محاولة."
+        case .posXI: return "٥ جولات: من لعب في هذا المركز في مباراة مشهورة؟"
+        case .nation: return "٥ جولات: ما جنسية هذا اللاعب؟"
         }
     }
     var minutes: String {
         ["grid": "٥ دقائق", "top10": "٣ دقائق", "career": "٣ دقائق", "whoseXI": "دقيقتين", "whoFits": "دقيقتين", "nameXI": "٥ دقائق",
          "draw": "٤ دقائق", "regulars": "٤ دقائق", "rankSix": "دقيقتين", "hex": "٥ دقائق", "board": "٣٠ دقيقة", "threes": "٣٠ دقيقة",
-         "higherLower": "دقيقة", "badge": "دقيقتين", "scout": "٣ دقائق"][rawValue]!
+         "higherLower": "دقيقة", "badge": "دقيقتين", "scout": "٣ دقائق",
+         "quiz": "٤ دقائق", "speed": "دقيقة", "penalties": "دقيقتين", "champYear": "٣ دقائق",
+         "topScorer": "٣ دقائق", "guessPhoto": "٣ دقائق", "posXI": "٣ دقائق", "nation": "دقيقتين"][rawValue]!
     }
     var isParty: Bool { self == .board || self == .threes }
     /// Uses the live fantasy data (only these wait for it).
     var needsFantasy: Bool { [.higherLower, .badge, .scout].contains(self) }
+    /// Phase 6: the phone controller can answer this game (buttons, not typing).
+    var supportsPhoneAnswers: Bool {
+        switch self {
+        case .higherLower, .badge, .quiz, .speed, .penalties, .champYear, .topScorer, .posXI, .nation: return true
+        default: return false
+        }
+    }
 }
 
 struct GameTile: View {
@@ -187,6 +209,45 @@ private struct GameArt: View {
                     RoundedRectangle(cornerRadius: px(8)).fill($0).frame(width: px(36), height: px(36))
                 }
             }
+        case .quiz:
+            HStack(spacing: px(10)) {
+                Image(systemName: "questionmark.circle.fill").font(.system(size: px(64))).foregroundStyle(Theme.yellow)
+                VStack(alignment: .leading, spacing: px(6)) {
+                    ForEach(0..<3, id: \.self) { _ in RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.25)).frame(width: px(130), height: px(16)) }
+                }
+            }
+        case .speed:
+            HStack(spacing: px(10)) {
+                Image(systemName: "timer").font(.system(size: px(64))).foregroundStyle(Theme.yellow)
+                Text("٦٠").font(.system(size: px(56), weight: .black)).foregroundStyle(.white)
+            }
+        case .penalties:
+            HStack(spacing: px(10)) {
+                Image(systemName: "soccerball").font(.system(size: px(64))).foregroundStyle(.white)
+                Text("×٥").font(.system(size: px(40), weight: .black)).foregroundStyle(Theme.yellow)
+            }
+        case .champYear:
+            Image(systemName: "trophy.fill").font(.system(size: px(72))).foregroundStyle(Theme.yellow)
+        case .topScorer:
+            HStack(spacing: px(10)) {
+                Image(systemName: "target").font(.system(size: px(64))).foregroundStyle(QuizStyle.green)
+                Text("⚽").font(.system(size: px(48)))
+            }
+        case .guessPhoto:
+            HStack(spacing: px(10)) {
+                Image(systemName: "photo.fill").font(.system(size: px(64))).foregroundStyle(blue)
+                Image(systemName: "eye.slash.fill").font(.system(size: px(40))).foregroundStyle(.secondary)
+            }
+        case .posXI:
+            HStack(spacing: px(10)) {
+                Image(systemName: "person.3.fill").font(.system(size: px(64))).foregroundStyle(blue)
+                Image(systemName: "mappin.circle.fill").font(.system(size: px(40))).foregroundStyle(Theme.yellow)
+            }
+        case .nation:
+            HStack(spacing: px(10)) {
+                Image(systemName: "flag.fill").font(.system(size: px(64))).foregroundStyle(Theme.yellow)
+                Image(systemName: "globe").font(.system(size: px(48))).foregroundStyle(blue)
+            }
         }
     }
 }
@@ -196,6 +257,9 @@ struct FootballGameScreen: View {
     let snapshot: FantasySnapshot?
     let crests: [Club]
     @Environment(\.dismiss) private var dismiss
+    @State private var showPhone = false
+    /// Phase 6 scroll fix: keyboard arrows / wheel position (Mac) and PageUp/Down.
+    @State private var scrollPoint = CGPoint.zero
 
     var body: some View {
         ScrollView {
@@ -205,6 +269,8 @@ struct FootballGameScreen: View {
                     Text(game.arabic).font(.system(size: px(34), weight: .bold))
                     Spacer()
                     Text("نقاطك اليوم: \(QuizScores.today.formatted())").font(.system(size: px(20))).foregroundStyle(.secondary)
+                    Button { showPhone = true } label: { Label("الجوال", systemImage: "iphone") }
+                        .font(.system(size: px(20), weight: .bold))
                     #if os(macOS)
                     Button { dismiss() } label: { Label("إغلاق", systemImage: "xmark.circle.fill") }
                         .keyboardShortcut(.cancelAction)
@@ -214,6 +280,14 @@ struct FootballGameScreen: View {
             }
             .padding(px(60))
             .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        .verticalScrollInput(point: $scrollPoint)
+        // Phase 6: Menu / Esc leaves the game safely, never trapped.
+        .onExitCommand { dismiss() }
+        .fullScreen(isPresented: $showPhone) { PhoneControllerView() }
+        .onAppear {
+            GameControlBus.shared.currentGameTitle = game.arabic
+            GameControlBus.shared.phoneAnswersSupported = game.supportsPhoneAnswers
         }
     }
 
@@ -237,6 +311,14 @@ struct FootballGameScreen: View {
         case .badge: BadgeGame(clubs: crests)
         case .scout:
             if let snapshot { ScoutGame(players: snapshot.regulars) } else { ProgressView() }
+        case .quiz: FootballQuizGame()
+        case .speed: SpeedQuizGame()
+        case .penalties: PenaltiesGame()
+        case .champYear: ChampionYearGame()
+        case .topScorer: TopScorerGame()
+        case .guessPhoto: GuessPhotoGame()
+        case .posXI: PositionXIGame()
+        case .nation: NationGame()
         }
     }
 }
@@ -280,7 +362,7 @@ struct PlayerPicker: View {
                 }
                 .scrollClipDisabled()
             } else if query.count >= 2 {
-                Text("ما لقيت لاعب بهالاسم — اكتب الاسم بالإنجليزي").font(.system(size: px(18))).foregroundStyle(.secondary)
+                Text("لم أجد لاعبًا بهذا الاسم — اكتب الاسم بالإنجليزية").font(.system(size: px(18))).foregroundStyle(.secondary)
             }
         }
     }
@@ -296,6 +378,8 @@ struct HigherLowerGame: View {
     @State private var best = UserDefaults.standard.integer(forKey: "game.hl.best")
     @State private var reveal = false
     @State private var lost = false
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focusedOption: Int?
 
     var body: some View {
         VStack(spacing: px(30)) {
@@ -309,15 +393,31 @@ struct HigherLowerGame: View {
                 Text("خسرت! السلسلة: \(streak) · أفضل نتيجة: \(best)").font(.system(size: px(30), weight: .heavy)).foregroundStyle(Theme.red)
                 Button("حاول مرة ثانية") { start() }
             } else {
-                HStack(spacing: px(40)) {
-                    Button { guess(higher: true) } label: { Label("أكثر", systemImage: "arrowtriangle.up.fill").font(.system(size: px(28), weight: .bold)) }
-                    Button { guess(higher: false) } label: { Label("أقل", systemImage: "arrowtriangle.down.fill").font(.system(size: px(28), weight: .bold)) }
+                HStack(spacing: px(24)) {
+                    GameAnswerButton(index: 0, action: { guess(higher: true) }) {
+                        Label("أكثر", systemImage: "arrowtriangle.up.fill").font(.system(size: px(28), weight: .bold))
+                    }
+                    .focused($focusedOption, equals: 0)
+                    GameAnswerButton(index: 1, action: { guess(higher: false) }) {
+                        Label("أقل", systemImage: "arrowtriangle.down.fill").font(.system(size: px(28), weight: .bold))
+                    }
+                    .focused($focusedOption, equals: 1)
                 }
+                .gameAnswerKeys(count: 2, enabled: !lost && !reveal) { guess(higher: $0 == 0) }
                 Text("السلسلة: \(streak) · أفضل نتيجة: \(best)").font(.system(size: px(24))).foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity)
         .onAppear { if current == nil { start() } }
+        .gameBusCommands { cmd in
+            switch cmd {
+            case .answer(let i): guess(higher: i == 0)
+            case .left, .right, .up, .down: focusedOption = (focusedOption ?? 0) == 0 ? 1 : 0
+            case .select: if let f = focusedOption { guess(higher: f == 0) }
+            case .back: dismiss()
+            case .replay: start()
+            }
+        }
     }
 
     private func card(_ p: FPLPlayer, showValue: Bool) -> some View {
@@ -334,7 +434,7 @@ struct HigherLowerGame: View {
     }
 
     private func start() {
-        streak = 0; lost = false; reveal = false
+        streak = 0; lost = false; reveal = false; focusedOption = 0
         current = players.randomElement()
         next = pick(other: current)
     }
@@ -344,7 +444,7 @@ struct HigherLowerGame: View {
     }
 
     private func guess(higher: Bool) {
-        guard let current, let next else { return }
+        guard !lost, !reveal, let current, let next else { return }
         reveal = true
         let right = higher ? next.points > current.points : next.points < current.points
         Task { @MainActor in
@@ -372,6 +472,8 @@ struct BadgeGame: View {
     @State private var options: [Club] = []
     @State private var offset = CGSize.zero
     @State private var chosen: Club?
+    @Environment(\.dismiss) private var dismiss
+    @FocusState private var focusedOption: Int?
 
     var body: some View {
         VStack(spacing: px(30)) {
@@ -385,24 +487,42 @@ struct BadgeGame: View {
                     .clipShape(RoundedRectangle(cornerRadius: px(30)))
                     .background(Color.white.opacity(0.9), in: RoundedRectangle(cornerRadius: px(30)))
                     .animation(.spring(duration: 0.6), value: chosen)
-                HStack(spacing: px(24)) {
-                    ForEach(options, id: \.id) { c in
-                        Button { choose(c) } label: {
-                            Text(c.arabic).font(.system(size: px(26), weight: .bold)).frame(minWidth: px(240))
+                VStack(spacing: px(16)) {
+                    ForEach(options.indices, id: \.self) { i in
+                        let c = options[i]
+                        GameAnswerButton(index: i, mark: mark(c), action: { choose(c) }) {
+                            Text(c.arabic).font(.system(size: px(26), weight: .bold))
                         }
-                        .tint(chosen == nil ? nil : c.id == answer.id ? .green : (c.id == chosen?.id ? .red : nil))
+                        .focused($focusedOption, equals: i)
                     }
                 }
+                .gameAnswerKeys(count: options.count, enabled: chosen == nil) { choose(options[$0]) }
             } else {
                 Button("العب مرة ثانية") { round = 0; score = 0; next() }
             }
         }
         .frame(maxWidth: .infinity)
         .onAppear { if answer == nil { next() } }
+        .gameBusCommands { cmd in
+            switch cmd {
+            case .answer(let i): if options.indices.contains(i) { choose(options[i]) }
+            case .up, .down, .left, .right: focusedOption = gridMove(focusedOption, cmd, count: options.count)
+            case .select: if let f = focusedOption, options.indices.contains(f) { choose(options[f]) }
+            case .back: dismiss()
+            case .replay: round = 0; score = 0; next()
+            }
+        }
+    }
+
+    private func mark(_ c: Club) -> AnswerMark {
+        guard let chosen else { return .none }
+        if c.id == answer?.id { return .correct }
+        if c.id == chosen.id { return .wrong }
+        return .dimmed
     }
 
     private func next() {
-        chosen = nil
+        chosen = nil; focusedOption = 0
         let pool = clubs.filter { $0.logo != nil }
         guard let a = pool.randomElement() else { return }
         answer = a
@@ -443,7 +563,7 @@ struct ScoutGame: View {
                 }
                 ForEach(guesses) { g in row(g) }
                 if over, let secret {
-                    Text(won ? "🎉 صح! اللاعب هو \(secret.webName)" : "انتهت المحاولات — اللاعب هو \(secret.webName) (\(secret.team.arabic))")
+                    Text(won ? "🎉 صحيح! اللاعب هو \(secret.webName)" : "انتهت المحاولات — اللاعب هو \(secret.webName) (\(secret.team.arabic))")
                         .font(.system(size: px(28), weight: .heavy)).foregroundStyle(won ? .green : Theme.red)
                     Button("لاعب جديد") { start() }
                 }

@@ -16,6 +16,8 @@ struct ItemDetailView: View {
     @State private var resumeAsk: JellyfinItem?
     @State private var startingNext = false
     @FocusState private var focusedEpisode: String?
+    /// Phase 6 scroll fix: keyboard arrows / wheel position (Mac) and PageUp/Down.
+    @State private var scrollPoint = CGPoint.zero
 
     private struct PickRequest: Identifiable {
         let id = UUID()
@@ -39,6 +41,7 @@ struct ItemDetailView: View {
                 .padding(.bottom, 80)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .verticalScrollInput(point: $scrollPoint)
             .onChange(of: nextEpisodeId) { _, id in
                 guard let id else { return }
                 // Bring the next episode into view and put the remote on it.

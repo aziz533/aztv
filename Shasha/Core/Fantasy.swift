@@ -72,6 +72,10 @@ actor FantasyService {
             guard let id = e["id"] as? Int, let team = byId[e["team"] as? Int ?? -1],
                   let pos = FPLPlayer.Position(rawValue: e["element_type"] as? Int ?? 0) else { return nil }
             let first = e["first_name"] as? String ?? "", second = e["second_name"] as? String ?? ""
+            // Phase 6 data audit: a player with no photo code (p0.png would
+            // 404) or no name at all never enters the games — otherwise the
+            // answer shows but the photo and name are blank.
+            guard (e["code"] as? Int ?? 0) != 0, !second.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
             return FPLPlayer(id: id, webName: e["web_name"] as? String ?? second, fullName: "\(first) \(second)",
                              team: team, position: pos, price: num(e["now_cost"]) / 10, expected: num(e["ep_next"]),
                              form: num(e["form"]), selectedBy: num(e["selected_by_percent"]),

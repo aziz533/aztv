@@ -63,9 +63,40 @@ final class QuizDB: @unchecked Sendable {
         if let url = Bundle.main.url(forResource: "quiz", withExtension: "json"), let data = try? Data(contentsOf: url) {
             do { f = try JSONDecoder().decode(File.self, from: data) } catch { print("quiz.json:", error) }
         }
-        clubs = f?.clubs ?? [:]; players = f?.players ?? []; xis = f?.xis ?? []; top10 = f?.top10 ?? []
-        ranks = f?.ranks ?? []; regulars = f?.regulars ?? []; cats = f?.cats ?? []; trivia = f?.trivia ?? []
+        clubs = f?.clubs ?? [:]
+        // Phase 6 data audit: a player with no Arabic name, no photo, no
+        // clubs, an unknown position or an unknown nationality never enters
+        // a question. The shipped bank is complete (335 players, all with
+        // photo/name/clubs); this guards future edits so a half-filled
+        // entry can never show as a blank answer.
+        let knownNations = Set(Nations.names.keys)
+        let rawPlayers = f?.players ?? []
+        players = rawPlayers.filter { p in
+            !p.ar.isEmpty && p.ar.allSatisfy { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+            && !(p.img ?? "").isEmpty
+            && !p.clubs.isEmpty
+            && ["GK", "DF", "MF", "FW"].contains(p.pos)
+            && knownNations.contains(p.nat)
+        }
+        if players.count != rawPlayers.count {
+            print("quiz.json: dropped \(rawPlayers.count - players.count) incomplete players")
+        }
         byID = Dictionary(players.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // Drop any list/line-up that references a dropped (or mistyped)
+        // player or club, so no game can ever show a missing answer.
+        let ids = Set(players.map(\.id)), clubKeys = Set(clubs.keys)
+        xis = (f?.xis ?? []).filter { clubKeys.contains($0.team) && $0.playerIDs.count == 11 && $0.playerIDs.allSatisfy { ids.contains($0) } }
+        top10 = (f?.top10 ?? []).filter { t in
+            !t.items.isEmpty && t.items.allSatisfy { t.kind == "player" ? ids.contains($0.id) : clubKeys.contains($0.id) }
+        }
+        ranks = (f?.ranks ?? []).filter { r in
+            r.items.count >= 6 && r.items.allSatisfy { r.kind == "player" ? ids.contains($0.id) : clubKeys.contains($0.id) }
+        }
+        regulars = (f?.regulars ?? []).filter { g in
+            ids.contains(g.player) && clubKeys.contains(g.club) && g.mateIDs.count >= 10 && g.mateIDs.allSatisfy { ids.contains($0) }
+        }
+        cats = f?.cats ?? []
+        trivia = (f?.trivia ?? []).filter { !$0.q.isEmpty && !$0.a.isEmpty && $0.wrong.count == 3 }
     }
 
     func club(_ key: String) -> QClub? { clubs[key] }

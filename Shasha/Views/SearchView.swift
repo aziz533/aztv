@@ -6,6 +6,8 @@ struct SearchTab: View {
 
     @State private var query = ""
     @State private var results: [JellyfinItem] = []
+    /// Phase 6 scroll fix: keyboard arrows / wheel position (Mac) and PageUp/Down.
+    @State private var scrollPoint = CGPoint.zero
 
     private var client: JellyfinClient? { store.session.map(JellyfinClient.init) }
 
@@ -41,6 +43,7 @@ struct SearchTab: View {
                     }
                 }
             }
+            .verticalScrollInput(point: $scrollPoint)
             .searchable(text: $query, prompt: "ابحث عن فيلم أو مسلسل أو قناة")
             .task(id: query) { await search() }
             .navigationDestination(for: Route.self) { route in

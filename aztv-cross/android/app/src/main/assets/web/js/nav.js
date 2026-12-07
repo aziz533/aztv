@@ -27,21 +27,34 @@ AZ.nav = (function () {
 
   function regionOf(node) { while (node && node !== document.body) { if (node.dataset && node.dataset.region) return node; node = node.parentNode; } return null; }
 
+  /* Phase 6 — scroll ANY ancestor that can scroll (scrollHeight >
+     clientHeight), not only .sy/.sx containers: a missing class used to
+     leave focus moving invisibly below the fold. Vertical and horizontal
+     are handled independently, and scrollTop is clamped to the range. */
   function scrollIntoView(node) {
     var p = node.parentNode;
     while (p && p !== document.body) {
-      if (p.classList && (p.classList.contains('sy') || p.classList.contains('sx'))) {
-        var pr = p.getBoundingClientRect(), r = node.getBoundingClientRect();
-        if (p.classList.contains('sy')) {
-          var padY = Math.min(pr.height * 0.18, 140);
-          if (r.top < pr.top + padY) p.scrollTop -= (pr.top + padY - r.top);
-          else if (r.bottom > pr.bottom - padY) p.scrollTop += (r.bottom - (pr.bottom - padY));
-          if (p.scrollTop < 0) p.scrollTop = 0;
-        }
-        if (p.classList.contains('sx')) {
-          var padX = Math.min(pr.width * 0.12, 160);
-          if (r.left < pr.left + padX) p.scrollLeft -= (pr.left + padX - r.left);
-          else if (r.right > pr.right - padX) p.scrollLeft += (r.right - (pr.right - padX));
+      if (p.classList) {
+        var canY = p.scrollHeight > p.clientHeight + 1 || p.classList.contains('sy');
+        var canX = p.scrollWidth > p.clientWidth + 1 || p.classList.contains('sx');
+        if (canY || canX) {
+          var pr = p.getBoundingClientRect(), r = node.getBoundingClientRect();
+          if (canY) {
+            var padY = Math.min(pr.height * 0.18, 140);
+            if (r.top < pr.top + padY) p.scrollTop -= (pr.top + padY - r.top);
+            else if (r.bottom > pr.bottom - padY) p.scrollTop += (r.bottom - (pr.bottom - padY));
+            if (p.scrollTop < 0) p.scrollTop = 0;
+            var maxY = p.scrollHeight - p.clientHeight;
+            if (p.scrollTop > maxY) p.scrollTop = maxY < 0 ? 0 : maxY;
+          }
+          if (canX) {
+            var padX = Math.min(pr.width * 0.12, 160);
+            if (r.left < pr.left + padX) p.scrollLeft -= (pr.left + padX - r.left);
+            else if (r.right > pr.right - padX) p.scrollLeft += (r.right - (pr.right - padX));
+            if (p.scrollLeft < 0) p.scrollLeft = 0;
+            var maxX = p.scrollWidth - p.clientWidth;
+            if (p.scrollLeft > maxX) p.scrollLeft = maxX < 0 ? 0 : maxX;
+          }
         }
       }
       p = p.parentNode;
@@ -116,7 +129,43 @@ AZ.nav = (function () {
 
   return {
     focus: focus,
-    move: function (dir) { var n = best(dir); if (n) focus(n); return !!n; },
+    move: function (dir) {
+      var n = best(dir);
+      if (n) return focus(n);
+      /* Phase 6 — no focusable in that direction (e.g. the next row is
+         off-screen): page-scroll the nearest scrollable ancestor so the
+         D-pad press always visibly does something, then focus the nearest
+         item now in view. Focus is never left on nothing. */
+      var cur = document.activeElement;
+      var p = cur ? cur.parentNode : null, sc = null;
+      while (p && p !== document.body) {
+        if ((dir === 'down' || dir === 'up') && p.scrollHeight > p.clientHeight + 4) { sc = p; break; }
+        if ((dir === 'left' || dir === 'right') && p.scrollWidth > p.clientWidth + 4) { sc = p; break; }
+        p = p.parentNode;
+      }
+      if (!sc) return false;
+      var step = Math.round((dir === 'down' || dir === 'up' ? sc.clientHeight : sc.clientWidth) * 0.7);
+      if (dir === 'down') sc.scrollTop = Math.min(sc.scrollHeight - sc.clientHeight, sc.scrollTop + step);
+      else if (dir === 'up') sc.scrollTop = Math.max(0, sc.scrollTop - step);
+      else if (dir === 'right') sc.scrollLeft = Math.min(sc.scrollWidth - sc.clientWidth, sc.scrollLeft + step);
+      else sc.scrollLeft = Math.max(0, sc.scrollLeft - step);
+      var sr = sc.getBoundingClientRect();
+      var list = focusables(sc).filter(function (el) {
+        var r = el.getBoundingClientRect();
+        return r.bottom > sr.top && r.top < sr.bottom && r.right > sr.left && r.left < sr.right;
+      });
+      if (list.length) {
+        var cx = cur ? cur.getBoundingClientRect() : null;
+        list.sort(function (a, b) {
+          var ar = a.getBoundingClientRect(), br = b.getBoundingClientRect();
+          var da = cx ? Math.abs((ar.left + ar.width / 2) - (cx.left + cx.width / 2)) + Math.abs((ar.top + ar.height / 2) - (cx.top + cx.height / 2)) : ar.top;
+          var db = cx ? Math.abs((br.left + br.width / 2) - (cx.left + cx.width / 2)) + Math.abs((br.top + br.height / 2) - (cx.top + cx.height / 2)) : br.top;
+          return da - db;
+        });
+        return focus(list[0]);
+      }
+      return true;
+    },
     first: function (root) { var l = focusables(root); return focus(l[0]); },
     /* Focus a node inside root, or the first focusable when it is gone. */
     restore: function (node, root) { if (node && document.body.contains(node) && visible(node)) return focus(node); return this.first(root); },
@@ -157,3 +206,11 @@ document.addEventListener('keydown', function (e) {
     ae.click();
   }
 }, true);
+
+/* Phase 6 — when the viewport changes (Android system bars appear or
+   disappear, rotation, overscan), keep the focused item visible instead
+   of leaving it clipped below the fold. */
+window.addEventListener('resize', function () {
+  var ae = document.activeElement;
+  if (ae && ae.classList && ae.classList.contains('f')) AZ.nav.focus(ae);
+});

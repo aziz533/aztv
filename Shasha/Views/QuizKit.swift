@@ -92,7 +92,7 @@ struct LevelPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: px(18)) {
-            Text("اختار المستوى وابدأ").font(.system(size: px(34), weight: .heavy))
+            Text("اختر المستوى وابدأ").font(.system(size: px(34), weight: .heavy))
             HStack(spacing: px(26)) {
                 ForEach(levels) { l in
                     Button { onPick(l) } label: {
@@ -162,12 +162,12 @@ struct AnswerBox: View {
                 }
                 .padding(.vertical, px(10))
             } else if query.count >= 2 {
-                Text("ما لقيت لاعب بهالاسم — جرّب كتابة ثانية").font(.system(size: px(18))).foregroundStyle(.secondary)
+                Text("لم أجد لاعبًا بهذا الاسم — جرّب كتابة أخرى").font(.system(size: px(18))).foregroundStyle(.secondary)
             } else {
                 #if os(tvOS)
-                Text("🎤 تقدر تجاوب بصوتك: افتح خانة الكتابة واضغط زر المايك في الريموت").font(.system(size: px(17))).foregroundStyle(.secondary)
+                Text("🎤 يمكنك الإجابة بصوتك: افتح خانة الكتابة واضغط زر المايك في الريموت").font(.system(size: px(17))).foregroundStyle(.secondary)
                 #else
-                Text("🎤 تقدر تجاوب بصوتك: اضغط زر المايك وقل اسم اللاعب").font(.system(size: px(17))).foregroundStyle(.secondary)
+                Text("🎤 يمكنك الإجابة بصوتك: اضغط زر المايك وقل اسم اللاعب").font(.system(size: px(17))).foregroundStyle(.secondary)
                 #endif
             }
         }

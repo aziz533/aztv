@@ -17,7 +17,7 @@ body { font-family: "Tajawal", "Noto Sans Arabic", "Segoe UI", Tahoma, Arial, sa
 img { display: block; }
 .hidden { display: none !important; }
 
-#app { position: absolute; inset: 0; top: 0; left: 0; right: 0; bottom: 0; display: flex; flex-direction: column; }
+#app { position: absolute; inset: 0; top: 0; left: 0; right: 0; bottom: 0; height: 100%; height: 100dvh; display: flex; flex-direction: column; }
 #topbar { height: 11rem; flex: none; display: flex; align-items: center; padding: 0 6rem; gap: 4rem; }
 /* Wordmark logo (Phase 3): "AZ" in a red block, "TV" as a tilted yellow sticker —
    the same editorial mark as the Apple TV app, rebuilt in pure CSS. */
@@ -30,8 +30,15 @@ img { display: block; }
 .tab.on { color: var(--cream); background: var(--paper); }
 .tab:focus { color: var(--ink); background: var(--cream); outline: none; }
 
-#screen { flex: 1; position: relative; overflow: hidden; }
-.scroll { position: absolute; top: 0; left: 0; right: 0; bottom: 0; overflow: hidden; padding: 1rem 6rem 6rem; }
+#screen { flex: 1; min-height: 0; position: relative; overflow: hidden; }
+/* Phase 6 — scroll fix: every content container is a real vertical scroller
+   (overflow-y:auto, scrollbars visually hidden). overflow:hidden made the
+   app depend entirely on JS focus-scrolling, which some Android WebViews
+   ignore — content below the fold was unreachable and focus looked stuck.
+   The extra bottom padding keeps the last row clear of TV overscan and of
+   Android system bars (the native side lays the WebView out fullscreen). */
+.scroll { position: absolute; top: 0; left: 0; right: 0; bottom: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: none; padding: 1rem 6rem 10rem; }
+.scroll::-webkit-scrollbar, .grid-wrap::-webkit-scrollbar, .cats::-webkit-scrollbar, .details .inner::-webkit-scrollbar, .modal::-webkit-scrollbar { display: none; width: 0; height: 0; }
 
 /* generic focusable — the focus ring is the app's signature: yellow + lift + glow. */
 .f { outline: none; transition: transform .12s ease, box-shadow .12s ease; }
@@ -71,12 +78,12 @@ p { line-height: 1.5; }
 
 /* split: categories + grid */
 .split { position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: flex; padding: 0 6rem 0 6rem; gap: 3rem; }
-.cats { width: 42rem; flex: none; overflow: hidden; padding: 1rem .6rem 4rem; }
+.cats { width: 42rem; flex: none; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: none; padding: 1rem .6rem 4rem; }
 .cat { padding: 1.4rem 2rem; border-radius: 1rem; font-size: 2.4rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); margin-bottom: .6rem; }
 .cat.on { color: var(--cream); background: var(--paper); }
 .cat:focus { background: var(--cream); color: var(--ink); }
 .cat .c { float: left; font-size: 1.9rem; opacity: .7; direction: ltr; }
-.grid-wrap { flex: 1; overflow: hidden; padding: 1rem 1rem 6rem; position: relative; }
+.grid-wrap { flex: 1; min-width: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: none; padding: 1rem 1rem 10rem; position: relative; }
 .grid { display: flex; flex-wrap: wrap; gap: 2.6rem; padding: .6rem; }
 .grid-title { font-size: 3rem; font-weight: 800; margin: .6rem .6rem 2rem; }
 
@@ -98,7 +105,7 @@ input[dir=ltr] { text-align: left; }
 .details { position: absolute; top: 0; left: 0; right: 0; bottom: 0; overflow: hidden; }
 .backdrop { position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: center/cover no-repeat; opacity: .35; }
 .backdrop:after { content: ""; position: absolute; top: 0; left: 0; right: 0; bottom: 0; background: linear-gradient(to left, var(--ink) 20%, rgba(15,15,18,.6) 60%, rgba(15,15,18,.2)); }
-.details .inner { position: absolute; top: 0; left: 0; right: 0; bottom: 0; overflow: hidden; padding: 2rem 6rem 6rem; }
+.details .inner { position: absolute; top: 0; left: 0; right: 0; bottom: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: none; padding: 2rem 6rem 10rem; }
 .det-head { display: flex; gap: 4rem; align-items: flex-start; }
 .det-head .poster { width: 30rem; height: 45rem; border-radius: 1.4rem; background: var(--paper) center/cover no-repeat; flex: none; }
 .det-meta { flex: 1; max-width: 110rem; }
@@ -126,7 +133,7 @@ input[dir=ltr] { text-align: left; }
 /* modal layer */
 #layer:empty { display: none; }
 #layer { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,.72); display: flex; align-items: center; justify-content: center; z-index: 50; }
-.modal { background: var(--paper); border-radius: 2rem; padding: 4rem 5rem; min-width: 70rem; max-width: 120rem; max-height: 90vh; overflow: hidden; }
+.modal { background: var(--paper); border-radius: 2rem; padding: 4rem 5rem; min-width: 70rem; max-width: 120rem; max-height: 90vh; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: none; }
 .modal h2 { margin-top: 0; }
 
 /* player */
@@ -241,7 +248,40 @@ input[dir=ltr] { text-align: left; }
 #pl-skip { position: absolute; bottom: 24%; left: 50%; transform: translateX(-50%); background: var(--cream); color: var(--ink);
   padding: 1.2rem 3rem; border-radius: 99rem; font-size: 2.4rem; font-weight: 800; z-index: 5; box-shadow: 0 1rem 3rem rgba(0,0,0,.5); }
 #pl-skip.hidden { display: none; }
+
+/* Phase 7 — Dual Audio: control panel + audio-source picker, inside the player.
+   Plain overlays over the video; the remote drives them with arrows + OK.
+   The panel sits on the side so the picture stays visible behind it. */
+#pl-dual { position: absolute; top: 12%; right: 6rem; width: 74rem; background: rgba(0,0,0,.88); border: .3rem solid var(--yellow);
+  border-radius: 1.6rem; padding: 2.4rem 3rem; z-index: 6; }
+#pl-dual h3 { margin: 0 0 1.6rem; font-size: 2.8rem; }
+.da-row { display: flex; justify-content: space-between; gap: 2rem; padding: 1.4rem 1.6rem; font-size: 2.4rem; border-radius: 1rem; }
+.da-row.sel { background: rgba(255,219,0,.18); outline: .3rem solid var(--yellow); }
+.da-row .v { color: var(--yellow); font-weight: 700; white-space: nowrap; }
+#pl-dual-pick { position: absolute; top: 10%; bottom: 10%; left: 50%; transform: translateX(-50%); width: 96rem; max-width: 90%;
+  background: rgba(0,0,0,.92); border: .3rem solid var(--yellow); border-radius: 1.6rem; padding: 2.4rem 3rem; z-index: 7;
+  overflow-y: auto; scrollbar-width: none; }
+#pl-dual-pick::-webkit-scrollbar { display: none; }
+#pl-dual-pick h3 { margin: 0 0 1.2rem; font-size: 2.8rem; }
+.da-sec { font-size: 2.2rem; color: var(--muted); margin: 1.6rem 0 .8rem; }
+.da-pick { padding: 1.2rem 1.6rem; font-size: 2.4rem; border-radius: 1rem; display: flex; justify-content: space-between; gap: 2rem; }
+.da-pick.sel { background: rgba(255,219,0,.18); outline: .3rem solid var(--yellow); }
+.da-pick .g { color: var(--muted); font-size: 2rem; white-space: nowrap; }
+.da-foot { margin-top: 1.6rem; font-size: 1.9rem; color: var(--muted); text-align: center; }
+
 #ambient { position: fixed; inset: 0; background: #000; z-index: 300; }
 #ambient .ambient-bg { position: absolute; inset: 0; background: center/cover no-repeat; animation: kenburns 24s ease-in-out infinite alternate; }
 #ambient .ambient-bg:after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,.75), transparent 50%); }
 #ambient .ambient-clock { position: absolute; bottom: 8rem; right: 8rem; z-index: 2; font-size: 9rem; font-weight: 900; color: var(--cream); direction: ltr; text-shadow: 0 .4rem 2rem rgba(0,0,0,.8); }
+
+/* ---------- Phase 6: big choice buttons for games ----------
+   Large, clear answer options for the remote: a number chip in the colour
+   of the matching remote colour key (1 red, 2 green, 3 yellow, 4 blue),
+   a glowing border on the focused/selected option, green for the right
+   answer and red for a wrong pick. */
+.quiz-opt { display: flex; align-items: center; gap: 1.6rem; min-height: 9rem; padding: 1.6rem 2.2rem; border-radius: 1.6rem; background: rgba(255,255,255,.07); border: .4rem solid transparent; cursor: pointer; }
+.quiz-opt:focus { border-color: var(--yellow); box-shadow: 0 0 0 .4rem var(--yellow), 0 1.2rem 3rem var(--glow); transform: scale(1.02); }
+.quiz-opt.sel { border-color: var(--yellow); box-shadow: 0 0 0 .4rem var(--yellow), 0 0 3rem rgba(245,194,26,.45); }
+.quiz-opt.correct { background: rgba(40,160,80,.5); border-color: #2a8a3a; }
+.quiz-opt.wrong { background: rgba(230,51,42,.45); border-color: #e6332a; }
+.quiz-opt-key { width: 5.4rem; height: 5.4rem; flex: none; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 2.8rem; font-weight: 900; color: #fff; text-shadow: 0 .2rem .4rem rgba(0,0,0,.4); }

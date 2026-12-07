@@ -652,6 +652,27 @@ AZ.screens.channels = function () {
       this.textContent = dualMode ? '✕ إلغاء وضع القناتين' : '🔀 وضع القناتين';
       if (dualMode) AZ.toast('اختر قناة الصورة أولاً، ثم قناة الصوت', 5000);
     } }));
+    /* Phase 7 — saved Dual Audio combos: replay a favourite picture+sound
+       pair in one tap, or delete it. (On Android the pair opens in the
+       native DualActivity; the web panel/picker are web-player only.) */
+    cats.appendChild(el('div.cat.f', { tabindex: -1, text: '🔊 تركيبات الصوت المحفوظة', onclick: function () { showDualCombos(); } }));
+    function showDualCombos() {
+      var list = AZ.store.dualCombos();
+      AZ.ui.modal(function (box, close) {
+        box.appendChild(el('h2', { text: '🔊 تركيبات الصوت المحفوظة' }));
+        if (!list.length) {
+          box.appendChild(el('p.muted', { text: 'لا توجد تركيبات محفوظة بعد — أثناء تشغيل قناتين اضغط الزر الأصفر ثم «حفظ هذه التركيبة».' }));
+          return;
+        }
+        list.forEach(function (c) {
+          box.appendChild(el('div.item-line.f', { tabindex: -1, onclick: function () { close(); AZ.player.dual(c.video, c.audio, {}); } }, [
+            el('span', { text: '▶ ' + c.name }),
+            el('span.muted', { style: { marginInlineStart: '1.2rem', fontSize: '1.6rem' }, text: '🖼 ' + c.video.name + '  •  🔊 ' + c.audio.name })
+          ]));
+          box.appendChild(el('div.btn.f', { tabindex: -1, text: '🗑 حذف «' + c.name + '»', onclick: function () { AZ.store.removeDualCombo(c.id); close(); showDualCombos(); } }));
+        });
+      });
+    }
     cats.appendChild(el('div.cat.f.mv-btn', { tabindex: -1, text: '▦ عرض متعدد', onclick: function () {
       mvMode = !mvMode;
       if (!mvMode) { mvSel = []; $all('.ch.mv-sel', root).forEach(function (n) { n.classList.remove('mv-sel'); }); }

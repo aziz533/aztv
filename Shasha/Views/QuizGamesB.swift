@@ -1,6 +1,6 @@
 import SwiftUI
 
-// MARK: - Who fits? (مين يجمعهم؟) — 3 conditions, 15 seconds, 5 questions
+// MARK: - Who fits? (من يجمعهم؟) — 3 conditions, 15 seconds, 5 questions
 
 struct WhoFitsGame: View {
     @State private var questions: [[Criterion]] = []
@@ -39,20 +39,20 @@ struct WhoFitsGame: View {
                 if let answer {
                     HStack(spacing: px(16)) {
                         PlayerPhoto(player: answer, size: px(110))
-                        ResultBanner(title: "صح! \(answer.name)", detail: "+١ نقطة")
+                        ResultBanner(title: "صحيح! \(answer.name)", detail: "+١ نقطة")
                     }
-                    Button(index == 4 ? "النتيجة" : "السؤال الجاي") { next() }
+                    Button(index == 4 ? "النتيجة" : "السؤال التالي") { next() }
                 } else if timedOut {
                     let sample = q[0].answers(q[1], q[2]).sorted { $0.tier < $1.tier }.prefix(4)
-                    Text("خلص الوقت! من الإجابات:").font(.system(size: px(24), weight: .bold)).foregroundStyle(QuizStyle.bad)
+                    Text("انتهى الوقت! من الإجابات:").font(.system(size: px(24), weight: .bold)).foregroundStyle(QuizStyle.bad)
                     HStack(spacing: px(16)) {
                         ForEach(Array(sample)) { p in VStack { PlayerPhoto(player: p, size: px(80)); Text(p.name).font(.system(size: px(16))) } }
                     }
-                    Button(index == 4 ? "النتيجة" : "السؤال الجاي") { next() }
+                    Button(index == 4 ? "النتيجة" : "السؤال التالي") { next() }
                 } else {
-                    Text("سمّ لاعب يجمع الشروط الثلاثة").font(.system(size: px(24), weight: .semibold))
+                    Text("اذكر لاعبًا يجمع الشروط الثلاثة").font(.system(size: px(24), weight: .semibold))
                     AnswerBox(pool: QuizDB.shared.players) { guess($0, q) }
-                    if let lastWrong { Text("«\(lastWrong)» ما يجمعهم").foregroundStyle(QuizStyle.bad) }
+                    if let lastWrong { Text("«\(lastWrong)» لا يجمعها").foregroundStyle(QuizStyle.bad) }
                 }
             } else if !questions.isEmpty {
                 ResultBanner(title: "النتيجة: \(score) من ٥", detail: "", good: score >= 3)
@@ -113,7 +113,7 @@ struct DrawGame: View {
             }
             VStack(alignment: .leading, spacing: px(18)) {
                 GameStatusBar(score: "\(solved.count) / ٤ مجموعات", lives: (4 - mistakes, 4))
-                Text("قسّم الـ١٦ لاعب لـ٤ مجموعات، كل ٤ يجمعهم نادي أو جنسية.").font(.system(size: px(20))).foregroundStyle(.secondary)
+                Text("قسّم اللاعبين الـ١٦ إلى ٤ مجموعات، كل ٤ يجمعهم نادٍ أو جنسية.").font(.system(size: px(20))).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 if let message { Text(message).font(.system(size: px(22), weight: .bold)).foregroundStyle(QuizStyle.bad) }
                 if over {
@@ -156,7 +156,7 @@ struct DrawGame: View {
         } else {
             mistakes += 1
             let best = groups.map { g in sel.filter { g.1.contains($0) }.count }.max() ?? 0
-            message = best == 3 ? "قريب! ٣ منهم صح" : "غلط"
+            message = best == 3 ? "قريب! ٣ منهم صحيحة" : "خطأ"
             if mistakes >= 4 { solved = solved + (0..<4).filter { !solved.contains($0) } }
         }
         picked = []
@@ -182,7 +182,7 @@ struct RegularsGame: View {
                         VStack(alignment: .leading, spacing: px(8)) {
                             Text(star.name).font(.system(size: px(40), weight: .black))
                             HStack { ClubCrest(key: item.club, size: px(44)); Text("مع \(QuizDB.shared.clubName(item.club))").font(.system(size: px(22))) }
-                            Text("سمّ ١٠ لاعبين لعبوا جنبه في \(QuizDB.shared.clubName(item.club))").font(.system(size: px(20))).foregroundStyle(.secondary)
+                            Text("اذكر ١٠ لاعبين لعبوا بجانبه في \(QuizDB.shared.clubName(item.club))").font(.system(size: px(20))).foregroundStyle(.secondary)
                         }
                     }
                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(px(150)), spacing: px(12)), count: 5), spacing: px(12)) {
@@ -197,7 +197,7 @@ struct RegularsGame: View {
                     }
                     if over && found.count < 10 {
                         let rest = item.mateIDs.compactMap { QuizDB.shared.byID[$0] }.filter { !found.contains($0) }.prefix(10)
-                        Text("من اللي فاتوك: " + rest.map(\.name).joined(separator: "، ")).font(.system(size: px(18))).foregroundStyle(.secondary)
+                        Text("ممن فاتك: " + rest.map(\.name).joined(separator: "، ")).font(.system(size: px(18))).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
@@ -205,11 +205,11 @@ struct RegularsGame: View {
                 VStack(alignment: .leading, spacing: px(18)) {
                     GameStatusBar(score: "\(found.count) / ١٠", lives: (3 - mistakes, 3))
                     if over {
-                        ResultBanner(title: found.count >= 10 ? "العشرة كاملين! 🔥" : "عرفت \(found.count)", detail: "", good: found.count >= 6)
-                        Button("لاعب ثاني") { offset += 1; start() }
+                        ResultBanner(title: found.count >= 10 ? "العشرة كاملة! 🔥" : "عرفت \(found.count)", detail: "", good: found.count >= 6)
+                        Button("لاعب آخر") { offset += 1; start() }
                     } else {
                         AnswerBox(pool: QuizDB.shared.players.filter { $0.id != star.id && !found.contains($0) }) { guess($0) }
-                        if let lastWrong { Text("«\(lastWrong)» مو منهم").foregroundStyle(QuizStyle.bad) }
+                        if let lastWrong { Text("«\(lastWrong)» ليس منهم").foregroundStyle(QuizStyle.bad) }
                         Button("استسلم") { finish() }
                     }
                 }
@@ -261,15 +261,15 @@ struct RankSixGame: View {
             .frame(width: px(820))
             VStack(alignment: .leading, spacing: px(18)) {
                 GameStatusBar(score: "المحاولة \(min(attempts + 1, 5)) من ٥")
-                Text("اختار سطر، وحرّكه لفوق أو لتحت، وبعدين اضغط «تحقق». الأخضر في مكانه الصح.")
+                Text("اختر سطرًا، وحرّكه للأعلى أو للأسفل، ثم اضغط «تحقق». الأخضر في مكانه الصحيح.")
                     .font(.system(size: px(20))).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 if over {
-                    ResultBanner(title: solved ? "مرتبة صح! 🔥" : "خلصت المحاولات", detail: solved ? "+\(6 - attempts) نقاط" : "الترتيب الصح ظاهر", good: solved)
-                    Button("قائمة ثانية") { offset += 1; start() }
+                    ResultBanner(title: solved ? "مرتبة صحيحة! 🔥" : "انتهت المحاولات", detail: solved ? "+\(6 - attempts) نقاط" : "الترتيب الصح ظاهر", good: solved)
+                    Button("قائمة أخرى") { offset += 1; start() }
                 } else {
                     HStack(spacing: px(16)) {
-                        Button { move(-1) } label: { Label("لفوق", systemImage: "arrow.up") }.disabled(selected == nil)
-                        Button { move(1) } label: { Label("لتحت", systemImage: "arrow.down") }.disabled(selected == nil)
+                        Button { move(-1) } label: { Label("للأعلى", systemImage: "arrow.up") }.disabled(selected == nil)
+                        Button { move(1) } label: { Label("للأسفل", systemImage: "arrow.down") }.disabled(selected == nil)
                     }
                     Button("تحقق") { check() }
                 }
@@ -342,7 +342,7 @@ struct HexGame: View {
             hexBoard.frame(width: px(900), height: px(780))
             VStack(alignment: .leading, spacing: px(16)) {
                 GameStatusBar(score: "اللاعب \(min(turns.count + 1, maxTurns)) من \(maxTurns) · \(total) نقطة")
-                Text("كل لاعب ينوّر الخانات اللي تنطبق عليه. الخانات اللازقة في بعض تضاعف النقاط: ١ ← ٢ ← ٤ ← ٨…")
+                Text("كل لاعب يضيء الخانات التي تنطبق عليه. الخانات المتجاورة تضاعف النقاط: ١ ← ٢ ← ٤ ← ٨…")
                     .font(.system(size: px(20))).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 ForEach(Array(turns.enumerated()), id: \.offset) { t, turn in
                     HStack(spacing: px(10)) {

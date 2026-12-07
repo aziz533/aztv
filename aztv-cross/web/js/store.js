@@ -172,6 +172,28 @@ AZ.store = (function () {
     jfResumeCache: function () { return read('jfResumeCache', null); },
     saveJfResumeCache: function (c) { write('jfResumeCache', c); },
 
+    /* Dual Audio combos (Phase 7): saved picture+sound pairs so the viewer
+       can replay a favourite mix in one tap. [{id, name,
+       video:{id,url,name,group,src}, audio:{...}, at}] — newest first, max 20.
+       Only the channel identity is stored (no passwords, no stream tokens). */
+    dualCombos: function () { return read('dualCombos', []); },
+    saveDualCombos: function (list) { write('dualCombos', list); },
+    addDualCombo: function (video, audio) {
+      var pick = function (c) { return { id: c.id || '', url: c.url, name: c.name, group: c.group || '', src: c.src || '' }; };
+      var list = read('dualCombos', []);
+      for (var i = 0; i < list.length; i++) {
+        if (list[i].video.url === video.url && list[i].audio.url === audio.url) return list[i];
+      }
+      var c = { id: 'dc' + AZ.uid(), name: video.name + ' + ' + audio.name, video: pick(video), audio: pick(audio), at: Date.now() };
+      list.unshift(c);
+      list = list.slice(0, 20);
+      write('dualCombos', list);
+      return c;
+    },
+    removeDualCombo: function (id) {
+      write('dualCombos', read('dualCombos', []).filter(function (c) { return c.id !== id; }));
+    },
+
     deviceId: function () {
       var id = read('deviceId', null);
       if (!id) { id = 'aztv-' + AZ.uid(); write('deviceId', id); }

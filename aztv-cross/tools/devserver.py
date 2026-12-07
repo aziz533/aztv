@@ -61,6 +61,50 @@ def mock(path, q):
     return None
 
 
+# Phase 6 — phone-as-controller relay (dev/test only). The TV publishes the
+# current game question/options and polls for commands; the phone opens
+# /controller.html?s=<code> and sends pick/arrows/OK/back. Sessions live in
+# memory, expire after 15 minutes of inactivity, and hold no accounts or
+# passwords — only the current question text and one-word commands.
+import re, socket, time
+RELAY = {}
+RELAY_CODE = re.compile(r'^[A-Za-z0-9-]{4,16}$')
+HOST = os.environ.get('AZTV_HOST', '127.0.0.1')
+
+
+def relay_session(code):
+    now = time.time()
+    for k in [k for k, v in RELAY.items() if now - v['last'] > 900]:
+        del RELAY[k]
+    if len(RELAY) > 100:
+        return None
+    s = RELAY.get(code)
+    if s is None:
+        s = RELAY[code] = {'state': None, 'cmds': [], 'last': now}
+    s['last'] = now
+    return s
+
+
+def relay_json(self, obj, code=200):
+    body = json.dumps(obj, ensure_ascii=False).encode()
+    self.send_response(code)
+    self.send_header('Content-Type', 'application/json')
+    self.send_header('Access-Control-Allow-Origin', '*')
+    self.end_headers()
+    self.wfile.write(body)
+
+
+def lan_ip():
+    try:
+        sk = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        sk.connect(('8.8.8.8', 80))
+        ip = sk.getsockname()[0]
+        sk.close()
+        return ip
+    except Exception:
+        return '127.0.0.1'
+
+
 class H(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *a, **k):
         super().__init__(*a, directory=ROOT, **k)
@@ -95,7 +139,27 @@ class H(http.server.SimpleHTTPRequestHandler):
             data = str(e).encode(); code = 502; ctype = 'text/plain'
         self.send_response(code); self.send_header('Content-Type', ctype); self.end_headers(); self.wfile.write(data)
 
+    def do_OPTIONS(self):
+        self.send_response(204)
+        self.send_header('Access-Control-Allow-Origin', '*')
+        self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+        self.send_header('Access-Control-Allow-Headers', 'Content-Type')
+        self.end_headers()
+
     def do_GET(self):
+        if self.path.startswith('/aztv-lan'):
+            return relay_json(self, {'host': lan_ip(), 'port': 8765})
+        if self.path.startswith('/aztv-relay'):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            code = q.get('s', [''])[0]
+            if not RELAY_CODE.match(code):
+                return relay_json(self, {'error': 'bad session code'}, 400)
+            s = relay_session(code)
+            if s is None:
+                return relay_json(self, {'error': 'too many sessions'}, 503)
+            # Phone polls state only; it must NOT consume the TV-bound command
+            # queue (only the TV's POST op=state reads and clears it).
+            return relay_json(self, {'state': s['state']})
         if self.path.startswith('/proxy'):
             return self._proxy('GET')
         if self.path in ('/sample.mp4', '/sample-video.mp4'):
@@ -200,6 +264,27 @@ class H(http.server.SimpleHTTPRequestHandler):
             p.kill(); p.wait()
 
     def do_POST(self):
+        if self.path.startswith('/aztv-relay'):
+            q = urllib.parse.parse_qs(urllib.parse.urlparse(self.path).query)
+            code, op = q.get('s', [''])[0], q.get('op', [''])[0]
+            if not RELAY_CODE.match(code):
+                return relay_json(self, {'error': 'bad session code'}, 400)
+            s = relay_session(code)
+            if s is None:
+                return relay_json(self, {'error': 'too many sessions'}, 503)
+            try:
+                data = json.loads(self.rfile.read(int(self.headers.get('Content-Length', 0) or 0)) or b'{}')
+            except Exception:
+                return relay_json(self, {'error': 'bad json'}, 400)
+            if op == 'state':
+                s['state'] = data.get('state')
+                cmds, s['cmds'] = s['cmds'], []
+                return relay_json(self, {'ok': True, 'cmds': cmds})
+            if op == 'cmd':
+                if isinstance(data.get('cmd'), dict) and len(s['cmds']) < 20:
+                    s['cmds'].append(data['cmd'])
+                return relay_json(self, {'ok': True})
+            return relay_json(self, {'error': 'bad op'}, 400)
         if self.path.startswith('/proxy'):
             return self._proxy('POST')
         if self.path.startswith('/jf/Users/AuthenticateByName'):
@@ -215,4 +300,6 @@ class S(socketserver.ThreadingMixIn, http.server.HTTPServer):
 
 if __name__ == '__main__':
     print('AZ TV dev server on http://localhost:8765', flush=True)
-    S(('127.0.0.1', 8765), H).serve_forever()
+    if HOST != '127.0.0.1':
+        print('AZ TV dev server on LAN http://%s:8765 (phone: open that address)' % lan_ip(), flush=True)
+    S((HOST, 8765), H).serve_forever()

@@ -97,6 +97,21 @@ struct DualRequest: Identifiable {
     let id = UUID()
     let video: Channel
     let audio: Channel
+    /// Phase 7: a saved combo replays its sync offset and volumes.
+    /// Seconds the sound lags the picture (-5…+5).
+    let offset: Double
+    /// 0…1. Video 0 = the picture channel stays muted (the default).
+    let videoVolume: Float
+    let audioVolume: Float
+
+    init(video: Channel, audio: Channel, offset: Double = 0,
+         videoVolume: Float = 0, audioVolume: Float = 1) {
+        self.video = video
+        self.audio = audio
+        self.offset = offset
+        self.videoVolume = videoVolume
+        self.audioVolume = audioVolume
+    }
 }
 
 /// A request to show up to 4 channels at once (Phase 3 Multiview, from

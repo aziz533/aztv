@@ -227,6 +227,8 @@ struct JellyfinHomeView: View {
     /// Hero Play resolved to a series, or not found on the server: show details.
     @State private var heroDetail: HeroDetailRequest?
     @AppStorage(HomeLayout.storageKey) private var layoutData = Data()
+    /// Phase 6 scroll fix: keyboard arrows / wheel position (Mac) and PageUp/Down.
+    @State private var scrollPoint = CGPoint.zero
 
     /// Source-picker request for a Hero title (mirrors ItemDetailView's PickRequest).
     private struct HeroPickRequest: Identifiable {
@@ -271,6 +273,7 @@ struct JellyfinHomeView: View {
                     }
                     .padding(.bottom, px(60))
                 }
+                .verticalScrollInput(point: $scrollPoint)
             }
         }
         .task { await load() }
@@ -735,6 +738,7 @@ struct Top10Row: View {
             }
             .scrollClipDisabled()
         }
+        .rowFocusSection()
     }
 }
 

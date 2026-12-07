@@ -229,8 +229,6 @@ AZ.screens.myspace = function () {
       mt.appendChild(el('div.muted', { style: { fontSize: '1.9rem' }, text: 'اضغط على المباراة لفتح قناتها من قنواتك (القناة الأصلية بأعلى جودة، أو الناقل العربي).' }));
     });
 
-    var fan = scroll.appendChild(el('div'));
-    AZ.sports.fantasy().then(function (f) { fantasyData = f; fan.appendChild(AZ.space.deadline(f)); }).catch(function () { });
 
     scroll.appendChild(el('h2', { text: 'ترتيب الدوري' }));
     var trow = scroll.appendChild(el('div.row.sx', { style: { alignItems: 'flex-start' } }));
@@ -251,9 +249,12 @@ AZ.screens.myspace = function () {
           el('div', { style: { fontWeight: 900, fontSize: '2.8rem' }, text: g.ar }),
           el('div', { dir: 'ltr', style: { fontWeight: 900, fontSize: '1.7rem', color: '#f5c21a' }, text: g.title })]),
         el('div.muted', { style: { fontSize: '1.7rem', marginTop: '.8rem', minHeight: '7.5rem', lineHeight: 1.45 }, text: g.about }),
-        el('div', { style: { fontSize: '1.5rem', marginTop: '.6rem', color: '#8fa3ff' }, text: g.party ? '👥 للعب جماعي' : '⏱ ' + g.min + ' دقائق' })
+        el('div', { style: { fontSize: '1.5rem', marginTop: '.6rem', color: '#8fa3ff' }, text: g.phone ? '📱 تحكم من الجوال' : g.party ? '👥 للعب جماعي' : '⏱ ' + g.min + ' دقائق' })
       ]));
     });
+
+    var fan = scroll.appendChild(el('div'));
+    AZ.sports.fantasy().then(function (f) { fantasyData = f; fan.appendChild(AZ.space.deadline(f)); }).catch(function () { });
 
     if (AZ.trakt && AZ.trakt.linked()) scroll.appendChild(AZ.trakt.section());
   }
@@ -266,21 +267,28 @@ AZ.screens.myspace = function () {
 /* ---------------- Football games ---------------- */
 AZ.games = (function () {
   var list = [
-    { id: 'grid', title: 'THE GRID', ar: 'الشبكة', min: 5, about: 'اكتب لاعب يجمع اللي فوق واللي جنبه. ٣ مستويات.' },
-    { id: 'top10', title: 'TOP 10', ar: 'توب ١٠', min: 3, about: 'سمّ اللاعبين اللي في القايمة. أي اسم صح يظهر بمكانه.' },
-    { id: 'career', title: 'CAREER PATH', ar: 'مسيرة لاعب', min: 3, about: '٥ لاعبين من الأسهل للأصعب: من شعارات أنديته بالترتيب، اعرف مين.' },
-    { id: 'whoseXI', title: 'WHOSE XI?', ar: 'تشكيلة مين؟', min: 2, about: '١١ علم في الملعب: اعرف الفريق من جنسيات تشكيلته.' },
-    { id: 'whoFits', title: 'WHO FITS', ar: 'مين يجمعهم؟', min: 2, about: '٣ شروط و١٥ ثانية: سمّ لاعب يجمعهم. ٥ أسئلة.' },
-    { id: 'nameXI', title: 'NAME THE XI', ar: 'سمّ الـXI', min: 5, about: 'ماتش كبير: سمّ الـ١١ اللي بدأوا.' },
-    { id: 'draw', title: 'THE DRAW', ar: 'القرعة', min: 4, about: '١٦ لاعب: قسّمهم ٤ مجموعات كل ٤ يجمعهم شي. ٤ غلطات.' },
-    { id: 'regulars', title: 'REGULARS', ar: 'العشرة', min: 4, about: 'سمّ ١٠ لعبوا جنب اللاعب النجم.' },
+    { id: 'grid', title: 'THE GRID', ar: 'الشبكة', min: 5, about: 'اكتب اسم لاعب يجمع الذي فوقه والذي بجانبه. ٣ مستويات.' },
+    { id: 'top10', title: 'TOP 10', ar: 'توب ١٠', min: 3, about: 'سمِّ اللاعبين الذين في القائمة. أي اسم صحيح يظهر في مكانه.' },
+    { id: 'career', title: 'CAREER PATH', ar: 'مسيرة لاعب', min: 3, about: '٥ لاعبين من الأسهل إلى الأصعب: من شعارات أنديته بالترتيب، اعرف من هو.' },
+    { id: 'whoseXI', title: 'WHOSE XI?', ar: 'تشكيلة من؟', min: 2, about: '١١ علم في الملعب: اعرف الفريق من جنسيات تشكيلته.' },
+    { id: 'whoFits', title: 'WHO FITS', ar: 'من يجمعهم؟', min: 2, about: '٣ شروط و١٥ ثانية: سمِّ لاعباً يجمعها. ٥ أسئلة.' },
+    { id: 'nameXI', title: 'NAME THE XI', ar: 'سمّ الـXI', min: 5, about: 'مباراة كبيرة: سمِّ الـ١١ الذين بدأوا.' },
+    { id: 'draw', title: 'THE DRAW', ar: 'القرعة', min: 4, about: '١٦ لاعباً: قسّمهم إلى ٤ مجموعات، كل ٤ يجمعهم شيء. ٤ أخطاء.' },
+    { id: 'regulars', title: 'REGULARS', ar: 'العشرة', min: 4, about: 'سمِّ ١٠ لاعبين لعبوا بجانب اللاعب النجم.' },
     { id: 'rankSix', title: 'RANK SIX', ar: 'رتّب الستة', min: 3, about: 'رتّب ٦ حسب رقم في ٥ محاولات.' },
-    { id: 'hex', title: 'CONNECTIONS', ar: 'الخلية', min: 4, about: 'لاعب ينوّر أكثر خانات لازقة في بعض، والنقاط تتضاعف.' },
-    { id: 'board', title: 'QUESTION BOARD', ar: 'لوحة الأسئلة', party: true, about: 'فريقين أو أكثر: ٦ تصنيفات × ٦ أسئلة، ووسائل مساعدة للجمعات.' },
-    { id: 'threes', title: 'THREE THREES', ar: 'الثلاث ثلاثات', party: true, about: '٦٠ مربع: الجواب الصح يعطيك مربع، وأول فريق يكمّل ٣ ثلاثيات يفوز.' },
-    { id: 'hl', title: 'HIGHER OR LOWER', ar: 'أكثر ولا أقل', min: 2, fantasy: true, about: 'نقاط فانتازي اللاعب الجاي أكثر ولا أقل؟ أول غلطة وتطلع.' },
+    { id: 'hex', title: 'CONNECTIONS', ar: 'الخلية', min: 4, about: 'لاعب يُضيء أكثر خانات ملتصقة ببعضها، والنقاط تتضاعف.' },
+    { id: 'photo', title: 'GUESS THE PLAYER', ar: 'خمّن اللاعب', min: 3, about: 'صورة لاعب وأربعة أسماء: اختر الاسم الصحيح. ١٠ جولات وأفضل نتيجة محفوظة.' },
+    { id: 'logo', title: 'GUESS THE CLUB', ar: 'خمّن النادي', min: 3, about: 'شعار نادٍ وأربعة أسماء: اختر النادي الصحيح. ١٠ جولات وأفضل نتيجة محفوظة.' },
+    { id: 'trivia', title: 'FOOTBALL QUIZ', ar: 'أسئلة كرة القدم', min: 3, about: '١٠ أسئلة معلومات من كل البطولات، مع تلميح ونقاط وأفضل نتيجة.' },
+    { id: 'scorer', title: 'TOP SCORER', ar: 'هداف الدوري', min: 2, about: 'من سجل أكثر؟ ومن الهداف التاريخي لناديك؟ أسئلة من أرقام حقيقية.' },
+    { id: 'pens', title: 'PENALTY SHOOTOUT', ar: 'ركلات الترجيح', min: 2, about: 'سدد ٥ ركلات وتصدَّ لخمس: اختر الزاوية بالريموت أو بالأرقام.' },
+    { id: 'blitz', title: '60-SECOND BLITZ', ar: 'تحدٍّ ضد الوقت', min: 2, about: '٦٠ ثانية وأسئلة سريعة: كم إجابة صحيحة تستطيع جمعها؟' },
+    { id: 'phone', title: 'PHONE CONTROL', ar: 'التحكم من الجوال', phone: true, about: 'امسح الرمز بهاتفك واستخدمه كوحدة تحكم للألعاب (عبر الشبكة المحلية).' },
+    { id: 'board', title: 'QUESTION BOARD', ar: 'لوحة الأسئلة', party: true, about: 'فريقان أو أكثر: ٦ تصنيفات × ٦ أسئلة، ووسائل مساعدة للعب الجماعي.' },
+    { id: 'threes', title: 'THREE THREES', ar: 'الثلاث ثلاثات', party: true, about: '٦٠ مربعاً: الإجابة الصحيحة تعطيك مربعاً، وأول فريق يكمل ٣ ثلاثيات يفوز.' },
+    { id: 'hl', title: 'HIGHER OR LOWER', ar: 'أكثر ولا أقل', min: 2, fantasy: true, about: 'هل نقاط فانتازي اللاعب التالي أكثر أم أقل؟ أول خطأ وتنتهي اللعبة.' },
     { id: 'badge', title: 'GUESS THE BADGE', ar: 'خمّن الشعار', min: 2, fantasy: true, about: 'جزء مكبّر من شعار نادي: اعرف النادي. ٥ شعارات.' },
-    { id: 'scout', title: 'SCOUT', ar: 'الكشّاف', min: 4, fantasy: true, about: 'لاعب سرّي في البريميرليغ و٨ محاولات: كل اسم يوريك قريب ولا بعيد.' }
+    { id: 'scout', title: 'SCOUT', ar: 'الكشّاف', min: 4, fantasy: true, about: 'لاعب سري في البريميرليغ و٨ محاولات: كل اسم يوضح لك إن كان قريباً أم بعيداً.' }
   ];
   function rand(a) { return a[Math.floor(Math.random() * a.length)]; }
   function shuffle(a) { a = a.slice(); for (var i = a.length - 1; i > 0; i--) { var j = Math.floor(Math.random() * (i + 1)); var t = a[i]; a[i] = a[j]; a[j] = t; } return a; }
@@ -297,7 +305,7 @@ AZ.games = (function () {
       if (q.length < 2) return;
       var hits = players.filter(function (p) { var w = norm(p.web), u = norm(p.full); return w.indexOf(q) === 0 || u.indexOf(q) === 0 || u.indexOf(' ' + q) >= 0 || w.indexOf(q) >= 0; })
         .sort(function (a, b) { return b.points - a.points; }).slice(0, 6);
-      if (!hits.length) results.appendChild(el('div.muted', { style: { fontSize: '1.9rem' }, text: 'ما لقيت لاعب بهالاسم — اكتب الاسم بالإنجليزي' }));
+      if (!hits.length) results.appendChild(el('div.muted', { style: { fontSize: '1.9rem' }, text: 'لم أجد لاعباً بهذا الاسم — اكتب الاسم بالإنجليزي' }));
       hits.forEach(function (p) {
         results.appendChild(el('div.item-line.f', { tabindex: -1, onclick: function () { f.input.value = ''; clear(results); onPick(p); } }, [
           logoImg(p.photo, '4.4rem'), el('div.grow', { dir: 'ltr', style: { textAlign: 'right' }, text: p.web }), el('div.muted', { text: p.team.arabic })]));
@@ -358,7 +366,7 @@ AZ.games = (function () {
         side.appendChild(el('div', { style: { color: '#f5c21a', fontSize: '2.2rem', marginBottom: '1.4rem' }, text: 'الخانة: ' + rows[Math.floor(selected / 3)].arabic + ' + ' + cols[selected % 3][0] }));
         side.appendChild(picker(players, 'اكتب اسم اللاعب (إنجليزي)', function (p) {
           if (valid(p, selected) && used.indexOf(p.id) < 0) { answers[selected] = p; delete wrong[selected]; selected = null; }
-          else { wrong[selected] = true; AZ.toast('غلط — جرّب لاعب ثاني'); }
+          else { wrong[selected] = true; AZ.toast('خطأ — جرّب لاعباً آخر'); }
           draw();
         }));
       } else side.appendChild(el('div.muted', { style: { fontSize: '2.2rem', marginBottom: '2rem' }, text: 'اختر خانة ثم اكتب اسم لاعب يجمع الشرطين.' }));
@@ -498,7 +506,7 @@ AZ.games = (function () {
           scroll.appendChild(el('div', { style: { display: 'flex', alignItems: 'baseline', gap: '2rem' } }, [el('h1', { text: g.ar }),
             el('div', { dir: 'ltr', style: { fontWeight: 900, fontSize: '2.6rem', color: '#f5c21a' }, text: g.title })]));
           var box = scroll.appendChild(el('div'));
-          var old = { hl: hlGame, badge: badgeGame, scout: scoutGame };
+          var old = { hl: hlGame, badge: badgeGame, scout: scoutGame, phone: function (box) { AZ.quiz.phoneScreen(box); } };
           if (old[id]) old[id](box, f); else AZ.quiz.games[id](box);
         },
         destroy: function () { AZ.quiz.stopTimers(); }

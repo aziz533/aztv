@@ -60,6 +60,8 @@ private struct VODHome: View {
     @Binding var kind: VODKind
 
     @State private var categories: [VODKind: [VODCategory]] = [:]
+    /// Phase 6 scroll fix: keyboard arrows / wheel position (Mac) and PageUp/Down.
+    @State private var scrollPoint = CGPoint.zero
     @State private var error: String?
 
     private let columns = [GridItem(.adaptive(minimum: px(380), maximum: px(380)), spacing: px(40))]
@@ -117,6 +119,7 @@ private struct VODHome: View {
             }
             .padding(.bottom, px(60))
         }
+        .verticalScrollInput(point: $scrollPoint)
         .task(id: kind) { await load() }
     }
 
@@ -166,6 +169,8 @@ private struct VODGridView: View {
     @State private var loaded = false
     @State private var error: String?
     @State private var query = ""
+    /// Phase 6 scroll fix: keyboard arrows / wheel position (Mac) and PageUp/Down.
+    @State private var scrollPoint = CGPoint.zero
 
     private var shown: [VODItem] {
         let term = query.trimmingCharacters(in: .whitespaces)
@@ -196,6 +201,7 @@ private struct VODGridView: View {
             }
             .padding(.vertical, px(20))
         }
+        .verticalScrollInput(point: $scrollPoint)
         .searchable(text: $query, prompt: "ابحث بالاسم")
         .task { if !loaded { await load() } }
     }

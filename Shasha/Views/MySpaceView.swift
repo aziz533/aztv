@@ -28,6 +28,8 @@ private struct MySpaceView: View {
     @State private var tables: [League: [TableRow]] = [:]
     @State private var fantasy: FantasySnapshot?
     @State private var game: FootballGame?
+    /// Phase 6 scroll fix: keyboard arrows / wheel position (Mac) and PageUp/Down.
+    @State private var scrollPoint = CGPoint.zero
     @State private var toast: String?
     /// Match whose channel was found: asks "watch" or "add Arabic commentary".
     @State private var pending: MatchPick?
@@ -56,10 +58,10 @@ private struct MySpaceView: View {
                     ProfileSwitcher()
                 }
                 SpaceHeader(fallbackName: trakt.userName)
-                matchesSection
+                matchesSection.rowFocusSection()
+                gamesSection.rowFocusSection().id("games")
                 if let fantasy { FantasyDeadline(snapshot: fantasy).id("fantasy") }
-                tablesSection
-                gamesSection.id("games")
+                tablesSection.rowFocusSection()
                 header
                 if trakt.isLinked {
                     statsRow
@@ -74,6 +76,7 @@ private struct MySpaceView: View {
             }
             .padding(.vertical, px(24))
         }
+        .verticalScrollInput(point: $scrollPoint)
         #if DEBUG
         .task(id: fantasy == nil) {
             guard let target = UserDefaults.standard.string(forKey: "debugSpaceSection"), fantasy != nil else { return }
@@ -236,7 +239,7 @@ private struct MySpaceView: View {
             if let channel = ChannelFinder.find(match.searchChannels, in: iptv.allChannels) {
                 pending = MatchPick(match: match, channel: channel)
             } else {
-                flash("ما لقيت \(match.searchChannels.first ?? "القناة") في قنواتك")
+                flash("لم أجد \(match.searchChannels.first ?? "القناة") في قنواتك")
             }
         }
     }

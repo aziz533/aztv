@@ -305,6 +305,7 @@ struct Shelf<Content: View>: View {
             }
             .scrollClipDisabled()
         }
+        .rowFocusSection()
     }
 }
 
