@@ -3,7 +3,8 @@ AZ.keys = {
   LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13,
   BACK: [8, 27, 461, 10009], PLAY: [415, 179], PAUSE: [19], PLAYPAUSE: [179, 85, 10252], STOP: [413],
   FF: [417, 228], RW: [412, 227], CHUP: [427, 33, 166], CHDOWN: [428, 34, 167],
-  RED: [403], GREEN: [404], YELLOW: [405], BLUE: [406]
+  RED: [403], GREEN: [404], YELLOW: [405], BLUE: [406],
+  INFO: [165]   /* Android KEYCODE_INFO (and webOS Info): the quality badge */
 };
 AZ.isKey = function (code, list) { return list.indexOf(code) >= 0; };
 

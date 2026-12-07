@@ -48,7 +48,7 @@ public class PlayerActivity extends Activity {
 
     private ExoPlayer player;
     private PlayerView view;
-    private TextView info, message;
+    private TextView info, message, badge;
     private ProgressBar spinner;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final List<Item> list = new ArrayList<>();
@@ -61,6 +61,16 @@ public class PlayerActivity extends Activity {
     private String title = "", sub = "";
     private Item current;
     private TextView subView;
+    /* Phase 5 — the player: quality settings carried in the play JSON from
+       the web UI (see player.js): frameRate "auto"|"off", pictureQuality
+       "best"|"balanced"|"data", passthrough (bitstream to the receiver),
+       alternates (fallback URLs tried in order), direct (original file vs
+       transcode). */
+    private String frameRateMode = "auto", pictureQuality = "best";
+    private boolean passthroughOn = true, direct = true;
+    private final List<String> alternates = new ArrayList<>();
+    private int altIndex = 0;
+    private boolean badgeVisible = false;
 
     /* Arabic subtitle cues sent by the web UI: [[startSec, endSec, text], ...] */
     private static volatile double[] subStart = null, subEnd = null;
@@ -121,6 +131,15 @@ public class PlayerActivity extends Activity {
             }
             current = new Item(); current.url = o.optString("url"); current.name = title; current.group = sub;
             if (list.isEmpty()) { list.add(current); index = 0; }
+            frameRateMode = o.optString("frameRate", "auto");
+            pictureQuality = o.optString("pictureQuality", "best");
+            passthroughOn = o.optBoolean("passthrough", true);
+            direct = o.optBoolean("direct", true);
+            JSONArray alts = o.optJSONArray("alternates");
+            if (alts != null) for (int i = 0; i < alts.length(); i++) {
+                String u = alts.optString(i);
+                if (u != null && u.length() > 0 && !u.equals(current.url)) alternates.add(u);
+            }
         } catch (Exception e) {
             finish();
             return;
@@ -148,6 +167,23 @@ public class PlayerActivity extends Activity {
         info.setPadding(dp(40), dp(28), dp(40), dp(28));
         info.setGravity(Gravity.RIGHT);
         root.addView(info, new FrameLayout.LayoutParams(-1, -2, Gravity.TOP));
+
+        /* Phase 5 — the quality badge, top-left: what is actually playing
+           (resolution, HDR, frame rate, codecs, bitrate, direct vs
+           transcode, Atmos), read from the real ExoPlayer Format. Unknown
+           values show as "غير معروف", never guessed. */
+        badge = new TextView(this);
+        badge.setTextColor(Color.rgb(242, 235, 219));
+        badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
+        badge.setTypeface(Typeface.DEFAULT_BOLD);
+        badge.setShadowLayer(8, 0, 0, Color.BLACK);
+        badge.setBackgroundColor(Color.argb(180, 0, 0, 0));
+        badge.setPadding(dp(28), dp(18), dp(28), dp(18));
+        badge.setGravity(Gravity.LEFT);
+        badge.setVisibility(View.GONE);
+        FrameLayout.LayoutParams bp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.LEFT);
+        bp.leftMargin = dp(28); bp.topMargin = dp(28);
+        root.addView(badge, bp);
 
         message = new TextView(this);
         message.setTextColor(Color.WHITE);
@@ -177,13 +213,25 @@ public class PlayerActivity extends Activity {
         player.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int s) {
                 spinner.setVisibility(s == Player.STATE_BUFFERING ? View.VISIBLE : View.GONE);
-                if (s == Player.STATE_READY) { message.setVisibility(View.GONE); attempts = 0; }
+                if (s == Player.STATE_READY) { message.setVisibility(View.GONE); attempts = 0; showBadge(); }
                 if (s == Player.STATE_ENDED) { if (live) reconnect(); else done(true); }
                 refreshBar();
             }
             @Override public void onIsPlayingChanged(boolean playing) { refreshBar(); }
+            /* Phase 5: tracks are known — pick the best audio track
+               (Atmos first, then quality, then Arabic), match the display
+               to the video's frame rate, and refresh the badge with the
+               real formats. */
+            @Override public void onTracksChanged(androidx.media3.common.Tracks tracks) {
+                StreamQuality.selectBestAudio(player, PlayerActivity.this, passthroughOn);
+                Format v = player.getVideoFormat();
+                StreamQuality.applyFrameRate(PlayerActivity.this, view, v == null ? 0 : v.frameRate,
+                        "auto".equals(frameRateMode));
+                if (badgeVisible) refreshBadge();
+            }
             @Override public void onPlayerError(PlaybackException error) {
                 spinner.setVisibility(View.GONE);
+                if (tryAlternate(error)) return;
                 if (live && reconnect()) return;
                 showMessage("تعذر تشغيل هذا البث\n" + error.getErrorCodeName() + (live ? "\nاضغط OK لإعادة المحاولة" : ""));
             }
@@ -195,7 +243,57 @@ public class PlayerActivity extends Activity {
 
     private void showMessage(String text) { message.setText(text); message.setVisibility(View.VISIBLE); }
 
+    private final Runnable hideBadge = new Runnable() { @Override public void run() { badge.setVisibility(View.GONE); badgeVisible = false; } };
+
     private final Runnable hideInfo = new Runnable() { @Override public void run() { info.setText(""); } };
+
+    /* Phase 5 — the quality badge (top-left). Shows on first play and after
+       every zap, hides by itself after 6 s; the Info button brings it back. */
+    private void refreshBadge() {
+        if (player == null) return;
+        badge.setText(StreamQuality.badgeText(player.getVideoFormat(), player.getAudioFormat(), direct, passthroughOn));
+    }
+
+    private void showBadge() {
+        refreshBadge();
+        badge.setVisibility(View.VISIBLE);
+        badgeVisible = true;
+        handler.removeCallbacks(hideBadge);
+        handler.postDelayed(hideBadge, 6000);
+    }
+
+    private void toggleBadge() {
+        if (badgeVisible) { handler.removeCallbacks(hideBadge); badge.setVisibility(View.GONE); badgeVisible = false; }
+        else showBadge();
+    }
+
+    /**
+     * Phase 5 — format fallback: when the current URL fails because the
+     * container or codec is not supported, try the next alternate URL
+     * (Jellyfin: the transcode stream; live: the other live format) with a
+     * short message, instead of a black screen. A transcode loses Atmos by
+     * definition, so the badge flips to "محوّل". Network drops on live TV
+     * keep the existing reconnect behaviour instead.
+     */
+    private boolean tryAlternate(PlaybackException error) {
+        if (altIndex >= alternates.size()) return false;
+        int code = error.errorCode;
+        boolean formatError = Players.isDecoderError(error)
+                || code == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED
+                || code == PlaybackException.ERROR_CODE_PARSING_MANIFEST_MALFORMED
+                || code == PlaybackException.ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED
+                || code == PlaybackException.ERROR_CODE_DECODER_INIT_FAILED;
+        if (live && !formatError) return false;
+        if (!live && !formatError && code != PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED
+                && code != PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND) return false;
+        current.url = alternates.get(altIndex++);
+        direct = false;   // an alternate is never the untouched original file
+        attempts = 0;
+        showMessage("الصيغة غير مدعومة — جارِ تجربة بديل…");
+        handler.removeCallbacks(retry);
+        handler.postDelayed(new Runnable() { @Override public void run() { load(0); } }, 1200);
+        return true;
+    }
 
     private void showInfo() {
         String t = current.name == null ? "" : current.name;
@@ -210,6 +308,7 @@ public class PlayerActivity extends Activity {
         message.setVisibility(View.GONE);
         handler.removeCallbacks(retry);
         pausedAt = 0;
+        StreamQuality.applyPictureQuality(player, pictureQuality);
         player.setMediaItem(Players.item(current.url, live), startMs > 0 ? startMs : C.TIME_UNSET);
         player.prepare();
         player.setPlayWhenReady(true);
@@ -292,6 +391,11 @@ public class PlayerActivity extends Activity {
     public boolean dispatchKeyEvent(KeyEvent e) {
         int code = e.getKeyCode();
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+        /* Phase 5 — Info button: the quality badge, top-left. */
+        if (code == KeyEvent.KEYCODE_INFO) {
+            if (down) toggleBadge();
+            return true;
+        }
         if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) {
             if (!live && view.isControllerFullyVisible()) { if (!down) view.hideController(); return true; }
             if (live && bar.visible()) { if (!down) bar.hide(); return true; }
@@ -360,6 +464,7 @@ public class PlayerActivity extends Activity {
     @Override
     protected void onDestroy() {
         handler.removeCallbacksAndMessages(null);
+        StreamQuality.applyFrameRate(this, view, 0, false);   // display back to its default rate
         if (bar != null) bar.release();
         if (live_ == this) live_ = null;
         if (player != null) { player.release(); player = null; }

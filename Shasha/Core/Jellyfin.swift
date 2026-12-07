@@ -544,6 +544,15 @@ struct JellyfinClient: Hashable {
 
     /// What Apple TV 4K plays natively. Jellyfin uses this to choose, in order:
     /// direct play of the original file → remux without re-encoding → transcode (last resort).
+    /// Phase 5 (Atmos): the mp4 profile is the Apple-native one (E-AC-3
+    /// with Atmos/JOC bitstreams through to the receiver). The mkv profile
+    /// exists so a TrueHD/DTS Atmos track is *direct-played* instead of
+    /// transcoded away: the app routes MKV to KSPlayer/VLC (FFmpeg), which
+    /// decodes the bed to multichannel PCM. Transcoding the same file on
+    /// the server would re-encode the audio to plain E-AC-3 and lose the
+    /// Atmos objects — that is exactly what this profile prevents.
+    /// AV1 is deliberately *not* in either direct-play list: no Apple TV
+    /// has hardware AV1, and software decode of 4K AV1 is not reliable.
     static func deviceProfile(maxBitrate: Int) -> [String: Any] {
         let videoRanges = "SDR|HDR10|HDR10Plus|HLG|DOVI|DOVIWithHDR10|DOVIWithHLG|DOVIWithSDR"
         return [
@@ -554,6 +563,8 @@ struct JellyfinClient: Hashable {
             "DirectPlayProfiles": [
                 ["Type": "Video", "Container": "mp4,m4v,mov",
                  "VideoCodec": "hevc,h264", "AudioCodec": "aac,ac3,eac3,alac,flac,mp3"],
+                ["Type": "Video", "Container": "mkv",
+                 "VideoCodec": "hevc,h264", "AudioCodec": "truehd,dts,eac3,ac3,aac,flac,opus"],
             ],
             "TranscodingProfiles": [
                 // fMP4 HLS keeps HEVC, HDR10 and Dolby Vision intact when the server only remuxes.
@@ -654,20 +665,25 @@ struct JellyfinClient: Hashable {
         } catch {
             // Older servers: fall back to a plain HLS request below.
         }
-        return PlaybackPlan(url: streamURL(itemId: item.id, playSessionId: fallbackSession),
+        return PlaybackPlan(url: streamURL(itemId: item.id, playSessionId: fallbackSession,
+                                           maxBitrate: maxBitrate),
                             method: .transcode, mediaSourceId: item.id, playSessionId: fallbackSession,
                             badges: QualityInfo.badges(for: item.mediaStreams))
     }
 
     /// Fallback HLS stream when PlaybackInfo is unavailable.
-    func streamURL(itemId: String, playSessionId: String) -> URL {
+    /// Phase 5: the transcode bitrate follows the picture-quality setting
+    /// instead of a fixed 40 Mbps — a "saver" user does not get a 40 Mbps
+    /// transcode the server was told not to exceed elsewhere.
+    func streamURL(itemId: String, playSessionId: String, maxBitrate: Int = 40_000_000) -> URL {
+        let cap = maxBitrate > 0 ? maxBitrate : 40_000_000
         url("Videos/\(itemId)/master.m3u8", [
             "MediaSourceId": itemId, "DeviceId": Self.deviceId, "api_key": session.token,
             "PlaySessionId": playSessionId,
             "VideoCodec": "hevc,h264", "AudioCodec": "aac,ac3,eac3",
             "TranscodingMaxAudioChannels": "6", "SegmentContainer": "mp4",
             "MinSegments": "1", "BreakOnNonKeyFrames": "true",
-            "VideoBitrate": "40000000", "AudioBitrate": "384000", "MaxStreamingBitrate": "40000000",
+            "VideoBitrate": "\(cap)", "AudioBitrate": "384000", "MaxStreamingBitrate": "\(cap)",
         ])
     }
 

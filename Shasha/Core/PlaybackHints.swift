@@ -24,6 +24,9 @@ struct PlaybackHints {
     var segments: (@Sendable () async -> MediaSegments?)?
     /// Opens the next episode (shown as "الحلقة التالية" during the end credits).
     var playNext: (@MainActor () -> Void)?
+    /// How Jellyfin served this title ("تشغيل مباشر" / "إعادة تغليف" /
+    /// "تحويل من السيرفر"), shown in the quality badge. nil for live IPTV.
+    var playbackMethod: String?
 
     init() {}
 
@@ -74,6 +77,9 @@ enum DisplayMatch {
     /// - Parameter hdr: "dv", "hdr10", "hlg" or nil for SDR.
     static func apply(frameRate: Double?, width: Int?, height: Int?, hdr: String?) {
         #if os(tvOS)
+        // Phase 5: the user's "مطابقة الشاشة" switch gates this too — off
+        // means the TV stays in its own mode, whatever the file is.
+        guard PlaybackSettings.matchContent else { reset(); return }
         guard let window = keyWindow else { return }
         let manager = window.avDisplayManager
         let fps = Float(frameRate ?? 0)

@@ -39,6 +39,17 @@ final class VLCPlaybackModel: NSObject, VLCMediaPlayerDelegate, PlayerModel {
     @ObservationIgnored private var serverTracks: [SubtitleTrack] = []
     @ObservationIgnored private var bestServer: Int?
     @ObservationIgnored private var serverStageDone = false
+    /// Phase 5 engine chain: called once when this engine cannot play
+    /// the stream at all, so Player can try Apple's player (for
+    /// containers it opens) instead of stopping on a black screen.
+    var onEngineError: (() -> Void)?
+    @ObservationIgnored private var engineErrorFired = false
+
+    private func fireEngineError() {
+        guard !engineErrorFired else { return }
+        engineErrorFired = true
+        onEngineError?()
+    }
 
     init(url: URL, title: String, startAt: Double, subtitles: SubtitleRequest?,
          onTick: ((Double, Bool) -> Void)?, onClose: ((Double) -> Void)?) {
@@ -122,8 +133,12 @@ final class VLCPlaybackModel: NSObject, VLCMediaPlayerDelegate, PlayerModel {
     }
 
     var infoReader: () async -> StreamInfo {
-        let player = player, name = title, known = knownBadges
-        return { StreamInfoReader.fromVLC(player, name: name, known: known) }
+        let player = player, name = title, known = knownBadges, method = hints.playbackMethod
+        return {
+            var s = StreamInfoReader.fromVLC(player, name: name, known: known)
+            s.quality?.method = method
+            return s
+        }
     }
 
     static var systemFontFamily: String {
@@ -196,6 +211,7 @@ final class VLCPlaybackModel: NSObject, VLCMediaPlayerDelegate, PlayerModel {
             if player.state == .error {
                 buffering = false
                 renderer.flash("تعذّر تشغيل هذا البث — تأكد من الاشتراك أو جرّب قناة أخرى", seconds: 10)
+                fireEngineError()
             }
         }
     }
@@ -205,21 +221,32 @@ final class VLCPlaybackModel: NSObject, VLCMediaPlayerDelegate, PlayerModel {
         tracksResolved = true
         if let loader = hints.segments { Task { @MainActor in segments = await loader() } }
         Task { @MainActor in
-            // Audio in the title's original language.
-            if let lang = await hints.originalLanguage?() {
-                let names = (player.audioTrackNames as? [String]) ?? []
-                let indexes = ((player.audioTrackIndexes as? [NSNumber]) ?? []).map(\.int32Value)
-                let real = zip(names, indexes).filter { $0.1 >= 0 }
-                var pick = real.first { AudioLanguage.matches($0.0, lang) }?.1
-                if pick == nil, hints.audioStreams.count == real.count,
-                   let k = hints.audioStreams.firstIndex(where: {
-                       AudioLanguage.matches($0.language, lang) || AudioLanguage.matches($0.displayTitle, lang) }) {
-                    pick = real[k].1
+            // Phase 5: the audio pick is scored — an Atmos track wins
+            // over a plain original-language track; the original
+            // language / Arabic only break near-ties. The server's
+            // stream list (codec + profile + channels) is used when its
+            // count matches VLC's tracks, else the VLC track names.
+            let lang = await hints.originalLanguage?()
+            let names = (player.audioTrackNames as? [String]) ?? []
+            let indexes = ((player.audioTrackIndexes as? [NSNumber]) ?? []).map(\.int32Value)
+            let real = zip(names, indexes).filter { $0.1 >= 0 }
+            if real.count > 1 {
+                let aligned = hints.audioStreams.count == real.count
+                let scored = real.enumerated().map { (i, pair) -> (Int32, Int) in
+                    let server = aligned ? hints.audioStreams[i] : nil
+                    let codecText = [
+                        server?.codec, server?.profile, server?.displayTitle, pair.0
+                    ].compactMap { $0 }.joined(separator: " ")
+                    let channels = server?.channels ?? 0
+                    let language = server?.language ?? pair.0
+                    return (pair.1, AudioTrackScore.score(codecText: codecText, channels: channels,
+                                                          language: language, originalLanguage: lang))
                 }
-                if let pick, real.count > 1, pick != player.currentAudioTrackIndex {
+                if let pick = scored.max(by: { $0.1 < $1.1 })?.0,
+                   pick != player.currentAudioTrackIndex {
                     player.currentAudioTrackIndex = pick
-                    let name = Locale(identifier: "ar").localizedString(forLanguageCode: lang) ?? lang
-                    renderer.flash("🔊 الصوت: \(name) — اللغة الأصلية", seconds: 4)
+                    let pickedName = real.first { $0.1 == pick }?.0 ?? "الأفضل جودة"
+                    renderer.flash("🔊 الصوت: \(pickedName) — الأفضل جودة", seconds: 4)
                 }
             }
             // TV frame rate. VLC draws in SDR, so the TV stays in SDR (HDR would only look washed out).
@@ -398,6 +425,17 @@ struct PlayerScreen<Model: PlayerModel>: View {
         ZStack {
             model.videoView(onActivity: { showControls() }).ignoresSafeArea()
             SubtitleOverlayView(renderer: model.renderer).ignoresSafeArea()
+
+            // Phase 5: the top-left quality badge — what is actually
+            // playing (4K / HDR / fps / codec / Atmos / direct vs
+            // transcode), read from the decoder, not from labels.
+            if let q = info.info?.quality {
+                QualityBadgeView(quality: q)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(.top, px(40)).padding(.leading, px(60))
+                    .environment(\.layoutDirection, .leftToRight)
+                    .allowsHitTesting(false)
+            }
 
             if model.buffering {
                 ProgressView().controlSize(.large)

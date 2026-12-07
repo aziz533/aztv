@@ -1,7 +1,7 @@
-# AZ TV — Phase 3 + 4 copy (separate branch)
+# AZ TV — Phase 3 + 4 + 5 copy (separate branch)
 
 This branch (`phase3-copy`) is a **separate working copy** of AZ TV after
-Phase 1–4 improvements. It is **not** the main line and it is **not** a
+Phase 1–5 improvements. It is **not** the main line and it is **not** a
 release. The `main` branch and the `v1.0.0` release (APK/IPK, Downloader
 code 8495974) are untouched.
 
@@ -15,13 +15,21 @@ code 8495974) are untouched.
   Top Shelf provider, full per-profile data separation (Phase 4),
   M3U/XMLTV EPG (Phase 4), real local Jellyfin hero trailers
   (Phase 4), and Top Shelf App Group + plist (Phase 4).
+  Phase 5 (player): quality badge top-left (resolution, HDR type,
+  frame rate, codecs, bitrate, direct vs transcode), frame-rate
+  matching, picture-quality setting that really affects track
+  choice, engine-fallback chain, and real Dolby Atmos detection
+  with passthrough.
 - `aztv-cross/` — Android TV / LG webOS app (WebView + Java wrapper).
   Phases 1, 3 and 4: Hero page, theme engine (4 themes), rows builder,
   real EPG (Xtream + XMLTV), Catch-up, PIN profiles, Multiview up to 4,
   cache-first home, setup-code sharing, Ambient Mode, Android home
   recommendations row (Phase 4), pure-JS QR encoder (Phase 4),
   Jellyfin-chapter skip positions (Phase 4), SHA-256 PIN hashing
-  (Phase 4).
+  (Phase 4). Phase 5 (player): ExoPlayer quality badge top-left,
+  Surface frame-rate matching (API 30+), hardware-first decoding
+  for HDR, format fallback chain, best-audio-track selection and
+  Dolby Atmos detection with passthrough.
 - `SHASHA-CHANGES.md` and `AZTV-CROSS-CHANGES.md` — full per-phase
   change logs, including what was deliberately *not* done and why.
 - `README_MAC_TEST.md` — how to test the Mac build.
@@ -45,9 +53,9 @@ from this branch alone will lack app icons and Top Shelf art until the
 assets are restored.
 
 **The complete copy (source + all binary assets) is in the trial ZIPs**
-sent to the owner: `AZTV-Mac-phase4-test.zip` and
-`AZTV-Android-LG-phase4-test.zip` (Phase 4; Phase 3 ZIPs are the older
-set). To build from this branch, copy the missing assets back from one
+sent to the owner: `AZTV-Mac-phase5-test.zip` and
+`AZTV-Android-LG-phase5-test.zip` (Phase 5; Phase 4 and Phase 3 ZIPs
+are the older sets). To build from this branch, copy the missing assets back from one
 of those ZIPs (same relative paths).
 
 ## Building

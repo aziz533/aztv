@@ -100,7 +100,17 @@ struct SourceSummary: Identifiable, Hashable {
     /// this score. See scoreReasons for the human-readable breakdown.
     static func score(_ s: SourceSummary) -> Int {
         var v = 0
-        switch s.resolution { case "4K": v += 4000; case "1080p": v += 3000; case "720p": v += 2000; default: v += 1000 }
+        // Phase 5: the picture-quality setting is real — a "saver" user
+        // is not offered a 4K copy first (the server would transcode it
+        // down anyway), and "balanced" narrows the 4K lead.
+        switch (s.resolution, PictureQuality.current) {
+        case ("4K", .saver): v += 3000
+        case ("4K", .balanced): v += 3500
+        case ("4K", _): v += 4000
+        case ("1080p", _): v += 3000
+        case ("720p", _): v += 2000
+        default: v += 1000
+        }
         if s.hdr.contains("Dolby Vision") { v += 300 } else if !s.hdr.isEmpty { v += 200 }
         if s.atmos { v += 50 }
         if s.codec == "HEVC" || s.codec == "AV1" { v += 20 }

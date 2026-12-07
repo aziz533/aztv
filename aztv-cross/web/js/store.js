@@ -49,6 +49,13 @@ AZ.store = (function () {
       /* Phase 4: silent hero trailer from Jellyfin local trailers (on by
          default; plays only when the hero item actually has one). */
       if (s.heroTrailer === undefined) s.heroTrailer = true;
+      /* Phase 5 — the player: frame-rate matching (Android TV only; a web
+         page has no API for it), picture quality (really caps the track the
+         player picks), audio passthrough (bitstreams Dolby Atmos / Digital
+         to the receiver over HDMI where the TV supports it). */
+      if (!s.frameRate) s.frameRate = 'auto';
+      if (!s.pictureQuality) s.pictureQuality = 'best';
+      if (s.audioPassthrough === undefined) s.audioPassthrough = true;
       return s;
     },
     saveSettings: function (s) { write('settings', s); },

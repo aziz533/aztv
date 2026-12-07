@@ -13,6 +13,9 @@ struct StreamInfo: Equatable {
     var video: [Row] = []
     var audio: [Row] = []
     var network: [Row] = []
+    /// The decoder's own report (Phase 5) — feeds the top-left badge.
+    /// nil until the first successful read.
+    var quality: PlaybackQuality?
 
     struct Row: Equatable, Hashable {
         let label: String
@@ -159,6 +162,27 @@ enum StreamInfoReader {
             if mbps > 0.01 { info.network.append(.init(label: "سرعة البث", value: String(format: "%.1f Mbps", mbps))) }
         }
         info.network.append(.init(label: "المشغّل", value: "VLC"))
+        // Phase 5: the same numbers, as one quality record for the badge.
+        var q = PlaybackQuality(engine: .vlc)
+        q.width = width; q.height = height
+        q.hdr = serverHDR.first ?? hdr ?? (tenBit ? nil : (width > 0 ? "SDR" : nil))
+        if let num = (videoTrack?[VLCMediaTracksInformationFrameRate] as? NSNumber)?.doubleValue,
+           let den = (videoTrack?[VLCMediaTracksInformationFrameRateDenominator] as? NSNumber)?.doubleValue,
+           num > 0, den > 0 { q.frameRate = num / den }
+        q.videoCodec = codecCode.isEmpty ? nil : videoCodecName(codecCode)
+        if let audioTrack {
+            let code = (audioTrack[VLCMediaTracksInformationCodec] as? NSNumber).map { fourCC($0.uint32Value, littleEndian: true) } ?? ""
+            q.audioCodec = code.isEmpty ? nil : audioCodecName(code)
+            q.audioChannels = (audioTrack[VLCMediaTracksInformationAudioChannelsNumber] as? NSNumber)?.intValue
+            q.atmos = known.contains("Dolby Atmos")
+        }
+        if let media = player.media {
+            let mbps = Double(media.inputBitrate) * 8
+            if mbps > 0.01 { q.bitrateMbps = mbps }
+        }
+        // VLC draws in SDR and decodes audio itself: no bitstream passthrough here.
+        q.passthrough = false
+        info.quality = q
         return info
     }
 
@@ -181,11 +205,15 @@ enum StreamInfoReader {
     // MARK: Apple player
 
     @MainActor
-    static func fromAVPlayer(_ item: AVPlayerItem, name: String, extraBadges: [String]) async -> StreamInfo {
+    static func fromAVPlayer(_ item: AVPlayerItem, name: String, extraBadges: [String],
+                             method: String? = nil) async -> StreamInfo {
         var info = StreamInfo()
         var width = Int(item.presentationSize.width), height = Int(item.presentationSize.height)
         var codec = "", transfer: String?, bits: Int?, fps: Float = 0
         var audioCode = "", channels = 0, rate = 0.0
+        // Phase 5 (Atmos): true only when the decoder's channel layout is
+        // an object-based Atmos layout — a 5.1/7.1 bed alone is not Atmos.
+        var atmosFromLayout = false
 
         for track in item.tracks {
             guard let asset = track.assetTrack,
@@ -204,6 +232,11 @@ enum StreamInfoReader {
                     audioCode = fourCC(sub, littleEndian: false)
                     if let asbd = CMAudioFormatDescriptionGetStreamBasicDescription(d)?.pointee {
                         channels = Int(asbd.mChannelsPerFrame); rate = asbd.mSampleRate
+                    }
+                    var layoutSize = 0
+                    if let layout = CMAudioFormatDescriptionGetChannelLayout(d, &layoutSize),
+                       AtmosDetector.isAtmosLayoutTag(layout.pointee.mChannelLayoutTag) {
+                        atmosFromLayout = true
                     }
                 default: break
                 }
@@ -245,9 +278,39 @@ enum StreamInfoReader {
                 info.network.append(.init(label: "سرعة الاتصال", value: String(format: "%.1f Mbps", event.observedBitrate / 1_000_000)))
             }
         }
+        // Phase 5 (Atmos passthrough): the receiver gets the bitstream
+        // untouched only when the setting is on and the track is a Dolby
+        // bitstream; otherwise the system decodes to PCM.
+        if channels >= 6 {
+            let bitstream = ["a52", "ac-3", "ac3", "eac3", "ec-3"].contains(audioCode.lowercased())
+            info.network.append(.init(label: "تمرير الصوت",
+                                      value: PlaybackSettings.audioPassthrough && bitstream
+                                      ? "مفعّل — Bitstream إلى جهاز الصوت"
+                                      : "متوقف — يُفك الترميز إلى PCM"))
+        }
         info.network.append(.init(label: "المشغّل", value: "Apple"))
         // Server-side knowledge (e.g. Jellyfin: direct play, Atmos) complements what the decoder reports.
         for badge in extraBadges where !info.badges.contains(badge) { info.badges.append(badge) }
+        // Phase 5: the same numbers, as one quality record for the badge.
+        var q = PlaybackQuality(engine: .apple)
+        q.width = width > 0 ? width : nil; q.height = height > 0 ? height : nil
+        q.hdr = hdr
+        q.frameRate = fps > 0 ? Double(fps) : nil
+        q.videoCodec = codec.isEmpty ? nil : videoCodecName(codec)
+        q.audioCodec = audioCode.isEmpty ? nil : audioCodecName(audioCode)
+        q.audioChannels = channels > 0 ? channels : nil
+        // Atmos: decoder layout first, server badges second. A plain
+        // E-AC-3/TrueHD bed without either signal is not labelled Atmos.
+        q.atmos = atmosFromLayout || extraBadges.contains("Dolby Atmos")
+        if let event = item.accessLog()?.events.last, event.indicatedBitrate > 0 {
+            q.bitrateMbps = event.indicatedBitrate / 1_000_000
+        }
+        q.method = method
+        // Bitstream to the receiver when passthrough is on and the track
+        // is a Dolby bitstream; otherwise the system decodes to PCM.
+        q.passthrough = PlaybackSettings.audioPassthrough
+            && ["a52", "ac-3", "ac3", "eac3", "ec-3"].contains(audioCode.lowercased())
+        info.quality = q
         return info
     }
 }
@@ -264,9 +327,14 @@ final class StreamInfoModel {
     func toggle() { visible.toggle() }
 
     /// Refreshes every 2 seconds while the panel is open (bitrate changes live).
+    /// Phase 5: it also refreshes while the panel is closed until the first
+    /// quality record arrives — the top-left badge needs it, and the panel
+    /// is not the only consumer any more. After that, closed-panel polling
+    /// stops again to save work.
     func run() async {
         while !Task.isCancelled {
-            if visible, let reader {
+            let needsQuality = info?.quality == nil
+            if (visible || needsQuality), let reader {
                 let fresh = await reader()
                 if fresh != info { info = fresh }
             }

@@ -82,6 +82,10 @@ enum SettingsKey {
     static let ambientEnabled = "ambientEnabled"
     static let ambientMinutes = "ambientMinutes"
     static let activeProfile = "az.profile.current"
+    // Phase 5: picture quality, audio passthrough, quality badge.
+    static let pictureQuality = "pictureQuality"
+    static let audioPassthrough = "audioPassthrough"
+    static let showQualityBadge = "showQualityBadge"
 }
 
 /// One of three whole-app looks (Phase 3, from Harbor's Theme Studio).

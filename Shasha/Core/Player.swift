@@ -23,8 +23,11 @@ enum PlaybackSettings {
         #if os(tvOS)
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .moviePlayback)
-        // Lets Dolby Digital Plus / Atmos and 5.1/7.1 reach the receiver or TV.
-        try? session.setSupportsMultichannelContent(true)
+        // Phase 5 (Atmos passthrough): on, Dolby bitstreams (DD/DD+ with
+        // Atmos) reach the receiver untouched; off, the system decodes
+        // to multichannel PCM instead. Re-applied at every playback
+        // start, so a setting change takes effect without relaunch.
+        try? session.setSupportsMultichannelContent(audioPassthrough)
         try? session.setActive(true)
         #endif
     }
@@ -55,17 +58,31 @@ enum Player {
                      hints: PlaybackHints = PlaybackHints(),
                      onStart: (() -> Void)? = nil,
                      onTick: ((Double, Bool) -> Void)? = nil,
-                     onClose: ((Double) -> Void)? = nil) {
+                     onClose: ((Double) -> Void)? = nil,
+                     // Phase 5 engine chain: engines already tried for this
+                     // title (each is tried at most once), and a forced
+                     // engine for a fallback retry. Call sites omit both.
+                     attemptedEngines: [PlaybackEngine] = [],
+                     forceEngine: PlaybackEngine? = nil) {
         NowPlaying.duration = 0
-        if needsVLC(url, container: container) || hints.useAppPlayer {
+        configureAudioSession()
+        // Phase 5: the chain is Apple → KSPlayer (tvOS) → VLC → Apple
+        // (only for containers Apple opens). A dead engine never shows
+        // a black screen: the next engine is tried with a short message.
+        if forceEngine == .vlc || (forceEngine == nil && (needsVLC(url, container: container) || hints.useAppPlayer)) {
             playWithVLC(url: url, title: title ?? "", startAt: startAt,
-                        subtitles: subtitles, knownBadges: infoBadges, hints: hints, onTick: onTick, onClose: onClose)
+                        subtitles: subtitles, knownBadges: infoBadges, hints: hints, onTick: onTick, onClose: onClose,
+                        attemptedEngines: attemptedEngines)
             onStart?()
             return
         }
 
         let item = AVPlayerItem(asset: AVURLAsset(url: url))
-        item.preferredPeakBitRate = 0                // no cap: highest variant available
+        // Phase 5: the picture-quality setting is a real cap now — the
+        // server cap (MaxStreamingBitrate) and the player's peak bitrate
+        // agree. 0 = no cap (best quality).
+        let cap = UserDefaults.standard.integer(forKey: SettingsKey.maxBitrate)
+        item.preferredPeakBitRate = cap > 0 ? Double(cap) : 0
         #if os(tvOS)
         var metadata: [AVMetadataItem] = []
         if let title { metadata.append(meta(.commonIdentifierTitle, title)) }
@@ -111,13 +128,15 @@ enum Player {
         let infoName = [title, subtitle].compactMap { $0 }.joined(separator: " ")
         info.reader = { [weak item] in
             guard let item else { return StreamInfo() }
-            return await StreamInfoReader.fromAVPlayer(item, name: infoName, extraBadges: infoBadges)
+            return await StreamInfoReader.fromAVPlayer(item, name: infoName, extraBadges: infoBadges,
+                                                       method: hints.playbackMethod)
         }
 
         // If Apple's player rejects the stream (e.g. HEVC in MPEG-TS), reopen it in VLC automatically.
         let vlcFallback: @MainActor () -> Void = {
             playWithVLC(url: url, title: title ?? "", startAt: startAt, subtitles: subtitles,
-                        knownBadges: infoBadges, hints: hints, onTick: onTick, onClose: onClose)
+                        knownBadges: infoBadges, hints: hints, onTick: onTick, onClose: onClose,
+                        attemptedEngines: attemptedEngines + [.apple])
         }
 
         #if os(tvOS)
@@ -157,16 +176,20 @@ enum Player {
     static func playWithVLC(url: URL, title: String, startAt: Double, subtitles: SubtitleRequest?,
                                     knownBadges: [String] = [],
                                     hints: PlaybackHints = PlaybackHints(),
-                                    onTick: ((Double, Bool) -> Void)?, onClose: ((Double) -> Void)?) {
+                                    onTick: ((Double, Bool) -> Void)?, onClose: ((Double) -> Void)?,
+                                    attemptedEngines: [PlaybackEngine] = []) {
         #if os(tvOS) && canImport(KSPlayer)
         // Apple TV: every stream Apple's player can't open (MKV files, live MPEG-TS channels, Xtream films)
         // goes to KSPlayer — hardware decoding, real HDR / Dolby Vision base layer, TV frame-rate matching.
-        do {
+        // Phase 5: if KSPlayer itself fails, the chain continues to VLC
+        // instead of stopping on a black screen.
+        if !attemptedEngines.contains(.ks) {
             let ks = KSPlaybackModel(url: url, title: title, startAt: startAt, subtitles: subtitles,
                                      onTick: onTick, onClose: onClose)
             ks.knownBadges = knownBadges
             ks.hints = hints
             var ksHost: UIViewController?
+            var ksFallbackFired = false
             let screen = PlayerScreen(model: ks) { ksHost?.dismiss(animated: true) }
                 .environment(\.layoutDirection, .rightToLeft)
                 .preferredColorScheme(.dark)
@@ -174,6 +197,16 @@ enum Player {
             controller.modalPresentationStyle = .fullScreen
             controller.view.backgroundColor = .black
             ksHost = controller
+            ks.onEngineError = { [weak ks] in
+                guard let ks, !ksFallbackFired, !attemptedEngines.contains(.vlc) else { return }
+                ksFallbackFired = true
+                ks.stop()
+                ksHost?.dismiss(animated: true) {
+                    Player.play(url: url, title: title, startAt: startAt, subtitles: subtitles,
+                                infoBadges: knownBadges, hints: hints, onTick: onTick, onClose: onClose,
+                                attemptedEngines: attemptedEngines + [.ks], forceEngine: .vlc)
+                }
+            }
             presentWhenReady(controller)
             return
         }
@@ -184,6 +217,24 @@ enum Player {
         model.hints = hints
         #if os(tvOS)
         var host: UIViewController?
+        var vlcFallbackFired = false
+        // Phase 5: VLC failed too — Apple's player is the last resort,
+        // but only for containers it opens. MKV/TS have no Apple fallback:
+        // the message says so instead of retrying forever.
+        model.onEngineError = { [weak model] in
+            guard let model, !vlcFallbackFired else { return }
+            vlcFallbackFired = true
+            model.stop()
+            guard !attemptedEngines.contains(.apple), !needsVLC(url, container: container) else {
+                model.renderer.flash("لا يوجد محرك آخر يدعم هذه الصيغة", seconds: 6)
+                return
+            }
+            host?.dismiss(animated: true) {
+                Player.play(url: url, title: title, startAt: startAt, subtitles: subtitles,
+                            infoBadges: knownBadges, hints: hints, onTick: onTick, onClose: onClose,
+                            attemptedEngines: attemptedEngines + [.vlc], forceEngine: .apple)
+            }
+        }
         let screen = VLCPlayerScreen(model: model) { host?.dismiss(animated: true) }
             .environment(\.layoutDirection, .rightToLeft)
             .preferredColorScheme(.dark)
@@ -193,8 +244,27 @@ enum Player {
         host = controller
         presentWhenReady(controller)
         #else
+        var macClose: (() -> Void)?
+        var vlcFallbackFired = false
+        model.onEngineError = { [weak model] in
+            guard let model, !vlcFallbackFired else { return }
+            vlcFallbackFired = true
+            model.stop()
+            guard !attemptedEngines.contains(.apple), !needsVLC(url, container: container) else {
+                model.renderer.flash("لا يوجد محرك آخر يدعم هذه الصيغة", seconds: 6)
+                return
+            }
+            macClose?()
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(300))
+                Player.play(url: url, title: title, startAt: startAt, subtitles: subtitles,
+                            infoBadges: knownBadges, hints: hints, onTick: onTick, onClose: onClose,
+                            attemptedEngines: attemptedEngines + [.vlc], forceEngine: .apple)
+            }
+        }
         MacHostWindow.open(title: title) { close in
-            VLCPlayerScreen(model: model, close: close)
+            macClose = close
+            return VLCPlayerScreen(model: model, close: close)
                 .environment(\.layoutDirection, .rightToLeft)
                 .preferredColorScheme(.dark)
         } onClose: {
@@ -247,6 +317,7 @@ final class ShashaPlayerController: AVPlayerViewController {
     var didFallback = false
     var streamInfo: StreamInfoModel?
     private var infoHostAdded = false
+    private var qualityHostAdded = false
     var subtitleRenderer: SubtitleRenderer?
 
     private var subtitleHostAdded = false
@@ -266,7 +337,29 @@ final class ShashaPlayerController: AVPlayerViewController {
         super.viewDidAppear(animated)
         addSubtitleLayerIfNeeded()
         addInfoLayerIfNeeded()
+        addQualityBadgeIfNeeded()
         if let badgeText, !badgeText.isEmpty { showBadge(badgeText) }
+    }
+
+    /// Phase 5: the top-left quality badge (what is actually playing),
+    /// fed by the same StreamInfoModel as the details panel.
+    private func addQualityBadgeIfNeeded() {
+        guard !qualityHostAdded, let streamInfo, let overlay = contentOverlayView else { return }
+        qualityHostAdded = true
+        let host = UIHostingController(rootView: QualityBadgeHost(model: streamInfo))
+        host.safeAreaRegions = []
+        host.view.backgroundColor = .clear
+        host.view.isUserInteractionEnabled = false
+        host.view.translatesAutoresizingMaskIntoConstraints = false
+        addChild(host)
+        overlay.addSubview(host.view)
+        NSLayoutConstraint.activate([
+            host.view.leadingAnchor.constraint(equalTo: overlay.leadingAnchor),
+            host.view.trailingAnchor.constraint(equalTo: overlay.trailingAnchor),
+            host.view.topAnchor.constraint(equalTo: overlay.topAnchor),
+            host.view.bottomAnchor.constraint(equalTo: overlay.bottomAnchor),
+        ])
+        host.didMove(toParent: self)
     }
 
     private func addInfoLayerIfNeeded() {
@@ -438,6 +531,16 @@ final class MacPlayerWindow: NSObject, NSWindowDelegate {
             host.frame = overlay.bounds
             host.autoresizingMask = [.width, .height]
             overlay.addSubview(host)
+        }
+
+        // Phase 5: the top-left quality badge, fed by the same model as
+        // the details corner (it refreshes until the first quality
+        // record arrives, even while the panel is closed).
+        if let info, let overlay = view.contentOverlayView {
+            let badgeHost = NSHostingView(rootView: QualityBadgeHost(model: info))
+            badgeHost.frame = overlay.bounds
+            badgeHost.autoresizingMask = [.width, .height]
+            overlay.addSubview(badgeHost)
         }
 
         if let badge, !badge.isEmpty, let overlay = view.contentOverlayView {
@@ -738,6 +841,7 @@ extension JellyfinClient {
         var hints = PlaybackHints(source: source, originalLanguage: { await client.originalLanguage(of: item) })
         hints.segments = { await SegmentsService.load(client: client, item: item) }
         hints.playNext = onNext
+        hints.playbackMethod = plan.methodLabel
         hints.useAppPlayer = true          // subtitle list + audio track menu for every film/episode
         let scrobbler = TraktScrobbler(client: client, item: item)
         Task { @MainActor in
@@ -875,6 +979,7 @@ extension JellyfinClient {
                     var h = PlaybackHints()
                     h.originalLanguage = { await client.originalLanguage(of: item) }
                     h.isVOD = true
+                    h.playbackMethod = plan.methodLabel
                     h.segments = { await SegmentsService.load(client: client, item: item) }
                     return h
                 }(),

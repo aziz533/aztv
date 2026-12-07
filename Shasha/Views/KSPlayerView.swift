@@ -39,6 +39,16 @@ final class KSPlaybackModel: NSObject, PlayerModel, KSPlayerLayerDelegate {
     @ObservationIgnored private var resolved = false
     @ObservationIgnored private var partsWatcher: AnyCancellable?
     @ObservationIgnored private var usingEmbeddedSubtitles = false
+    /// Phase 5 engine chain: called once when this engine cannot play
+    /// the stream at all, so Player can try the next engine (VLC).
+    var onEngineError: (() -> Void)?
+    @ObservationIgnored private var engineErrorFired = false
+
+    private func fireEngineError() {
+        guard !engineErrorFired else { return }
+        engineErrorFired = true
+        onEngineError?()
+    }
 
     init(url: URL, title: String, startAt: Double, subtitles: SubtitleRequest?,
          onTick: ((Double, Bool) -> Void)?, onClose: ((Double) -> Void)?) {
@@ -74,7 +84,11 @@ final class KSPlaybackModel: NSObject, PlayerModel, KSPlayerLayerDelegate {
     nonisolated static let userAgent = "VLC/3.0.24 LibVLC/3.0.24"
 
     var infoReader: () async -> StreamInfo {
-        { [weak self] in self?.streamInfo() ?? StreamInfo() }
+        { [weak self] in
+            var s = self?.streamInfo() ?? StreamInfo()
+            s.quality?.method = self?.hints.playbackMethod
+            return s
+        }
     }
 
     var subtitleChoices: [SubtitleChoice] {
@@ -155,6 +169,7 @@ final class KSPlaybackModel: NSObject, PlayerModel, KSPlayerLayerDelegate {
         if state == .error {
             buffering = false
             renderer.flash("تعذّر تشغيل هذه النسخة — جرّب نسخة أخرى", seconds: 10)
+            fireEngineError()
         }
     }
 
@@ -172,7 +187,10 @@ final class KSPlaybackModel: NSObject, PlayerModel, KSPlayerLayerDelegate {
 
     func player(layer: KSPlayerLayer, finish error: Error?) {
         KSDebug.log("single finish error=\(String(describing: error))")
-        if error != nil { renderer.flash("انقطع التشغيل — جرّب نسخة أخرى", seconds: 8) }
+        if error != nil {
+            renderer.flash("انقطع التشغيل — جرّب نسخة أخرى", seconds: 8)
+            fireEngineError()
+        }
     }
 
     func player(layer: KSPlayerLayer, bufferedCount: Int, consumeTime: TimeInterval) {}
@@ -218,17 +236,28 @@ final class KSPlaybackModel: NSObject, PlayerModel, KSPlayerLayerDelegate {
     }
 
     /// Original-language audio, then Arabic subtitles (server file first, else the one inside the file).
+    /// Phase 5: the audio pick is scored, not just "first in the
+    /// original language" — an Atmos track wins over a plain original-
+    /// language track, and the original language / Arabic only break
+    /// near-ties (see AudioTrackScore).
     private func resolveTracks() {
         if let loader = hints.segments { Task { @MainActor in segments = await loader() } }
         let audio = layer.player.tracks(mediaType: .audio)
         audioName = audio.first(where: \.isEnabled).map { Self.trackName($0) }
         Task { @MainActor in
-            if let lang = await hints.originalLanguage?(), audio.count > 1,
-               let pick = audio.first(where: { AudioLanguage.matches($0.languageCode, lang) || AudioLanguage.matches($0.name, lang) }),
-               !pick.isEnabled {
-                layer.player.select(track: pick)
-                audioName = Self.trackName(pick)
-                renderer.flash("🔊 الصوت: \(audioName ?? "") — اللغة الأصلية", seconds: 4)
+            if audio.count > 1 {
+                // Scored even when the original language is unknown: the
+                // best track (Atmos first) still wins on quality alone.
+                let lang = await hints.originalLanguage?()
+                let scored = audio.map { track in
+                    (track, AudioTrackScore.score(codecText: track.name, channels: 0,
+                                                  language: track.languageCode, originalLanguage: lang))
+                }
+                if let pick = scored.max(by: { $0.1 < $1.1 })?.0, !pick.isEnabled {
+                    layer.player.select(track: pick)
+                    audioName = Self.trackName(pick)
+                    renderer.flash("🔊 الصوت: \(audioName ?? "") — الأفضل جودة", seconds: 4)
+                }
             }
             layer.subtitleModel.selectedSubtitleInfo = nil      // nothing drawn twice
             searchOnline()
@@ -295,6 +324,30 @@ enum KSStreamInfo {
         }
         if let note { info.network = [.init(label: "التلفاز", value: note)] }
         info.badges = Array(NSOrderedSet(array: badges)) as? [String] ?? badges
+        // Phase 5: the same numbers, as one quality record for the badge.
+        // Atmos here comes from the track name ("Atmos"/"JOC") or the
+        // server badges — KSPlayer/FFmpeg does not expose a JOC flag.
+        // KSPlayer decodes to multichannel PCM: the 7.1 bed survives,
+        // the Atmos objects do not reach the receiver as a bitstream.
+        var q = PlaybackQuality(engine: .ks)
+        if let video {
+            if let size = video.formatDescription.map({ CMVideoFormatDescriptionGetDimensions($0) }) {
+                q.width = Int(size.width); q.height = Int(size.height)
+            }
+            q.videoCodec = video.name
+            q.frameRate = video.nominalFrameRate > 0 ? Double(video.nominalFrameRate) : nil
+            q.hdr = range == .sdr ? "SDR" : range.description
+        }
+        if let audio {
+            // The track name is a language label ("English"), not a codec —
+            // do not present it as one. Only the Atmos signal is taken
+            // from it; the codec itself is unknown to this reader.
+            q.atmos = known.contains("Dolby Atmos")
+                || AtmosDetector.fromText(audio.name)
+            if audio.bitRate > 0 { q.bitrateMbps = Double(audio.bitRate) / 1_000_000 }
+        }
+        q.passthrough = false
+        info.quality = q
         return info
     }
 }
@@ -306,11 +359,21 @@ final class MatchingOptions: KSOptions, @unchecked Sendable {
     @MainActor
     override func updateVideo(refreshRate: Float, isDovi: Bool, formatDescription: CMFormatDescription) {
         super.updateVideo(refreshRate: refreshRate, isDovi: isDovi, formatDescription: formatDescription)
+        // Phase 5: the user's "مطابقة الشاشة" switch gates this too — off
+        // means the TV stays in its own mode, whatever the file is.
+        // (Before Phase 5, KSPlayer switched the TV even when the user
+        // had turned matching off in Settings.)
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        if let window = scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first {
-            window.avDisplayManager.preferredDisplayCriteria = AVDisplayCriteria(refreshRate: refreshRate,
-                                                                                 formatDescription: formatDescription)
+        guard PlaybackSettings.matchContent,
+              let window = scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first else {
+            if let window = scene?.windows.first(where: \.isKeyWindow) ?? scene?.windows.first {
+                window.avDisplayManager.preferredDisplayCriteria = nil
+            }
+            onMatched?("مطابقة الشاشة متوقفة من الإعدادات")
+            return
         }
+        window.avDisplayManager.preferredDisplayCriteria = AVDisplayCriteria(refreshRate: refreshRate,
+                                                                             formatDescription: formatDescription)
         let transfer = CMFormatDescriptionGetExtension(formatDescription,
                                                        extensionKey: kCMFormatDescriptionExtension_TransferFunction) as? String
         let range: String

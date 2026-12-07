@@ -122,7 +122,22 @@ final class Players {
 
     static MediaItem item(String url, boolean live, boolean fixedSpeed) {
         MediaItem.Builder b = new MediaItem.Builder().setUri(Uri.parse(url));
-        if (url.toLowerCase().contains(".m3u8")) b.setMimeType(MimeTypes.APPLICATION_M3U8);
+        /* Phase 5: tell ExoPlayer the container when the URL names it, so it
+           does not have to sniff — and so an unsupported container fails
+           fast with a clear error instead of a black screen. Containers
+           ExoPlayer has no extractor for (AVI, WMV, RMVB…) still fail; the
+           caller then tries the next alternate URL. */
+        String u = url.toLowerCase(java.util.Locale.US);
+        if (u.contains(".m3u8")) b.setMimeType(MimeTypes.APPLICATION_M3U8);
+        else if (u.contains(".mpd")) b.setMimeType(MimeTypes.APPLICATION_MPD);
+        else if (u.contains(".mkv")) b.setMimeType(MimeTypes.VIDEO_MATROSKA);
+        else if (u.contains(".webm")) b.setMimeType(MimeTypes.VIDEO_WEBM);
+        else if (u.contains(".mp4") || u.contains(".m4v") || u.contains(".mov")) b.setMimeType(MimeTypes.VIDEO_MP4);
+        else if (u.contains(".ts") || u.contains(".m2ts")) b.setMimeType(MimeTypes.VIDEO_MP2T);
+        else if (u.contains(".flv")) b.setMimeType(MimeTypes.VIDEO_FLV);
+        else if (u.contains(".mp3")) b.setMimeType(MimeTypes.AUDIO_MPEG);
+        else if (u.contains(".flac")) b.setMimeType(MimeTypes.AUDIO_FLAC);
+        else if (u.contains(".ogg") || u.contains(".opus")) b.setMimeType(MimeTypes.AUDIO_OPUS);
         if (live && fixedSpeed) b.setLiveConfiguration(new MediaItem.LiveConfiguration.Builder().setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build());
         else if (live) b.setLiveConfiguration(new MediaItem.LiveConfiguration.Builder().setTargetOffsetMs(8000).build());
         return b.build();

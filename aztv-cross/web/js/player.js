@@ -28,7 +28,68 @@ AZ.player = (function () {
     }, 0);
   }
 
-  function safePlay() { try { var p = video.play(); if (p && p.catch) p.catch(function () { }); } catch (e) { } }
+  /* ---------- Phase 5 — the quality badge (top-left) ----------
+     Web: resolution comes from the <video> element itself (what is really
+     on screen); frame rate, codecs, HDR range, bitrate and Atmos come from
+     the Jellyfin stream data (cur.jfStreams) when the item has it. For live
+     IPTV there is no such data, so those fields honestly read "غير معروف".
+     Dropped frames come from getVideoPlaybackQuality() — a real count of
+     frames the TV failed to show. Android native playback shows its own
+     badge from the ExoPlayer Format instead (PlayerActivity). */
+  var badgeTimer = null, badgeShownFor = null;
+  function badgeText() {
+    if (!video || !cur) return '';
+    var w = video.videoWidth || 0, h = video.videoHeight || 0;
+    var res = h >= 2000 || w >= 3840 ? '4K' : h > 0 ? (h <= 576 ? 'SD' : h + 'p') : 'غير معروف';
+    var s = cur.jfStreams || null;
+    var hdr = 'غير معروف';
+    if (s && s.range) {
+      var r = String(s.range).toLowerCase();
+      hdr = r.indexOf('dolby') >= 0 ? 'Dolby Vision' : r.indexOf('hdr10') >= 0 ? 'HDR10' : r.indexOf('hlg') >= 0 ? 'HLG' : r.indexOf('sdr') >= 0 ? 'SDR' : s.range;
+    }
+    var fps = s && s.frameRate ? Math.round(s.frameRate) + 'fps' : 'غير معروف';
+    var vcodec = s && s.vCodec ? s.vCodec.toUpperCase() : 'غير معروف';
+    var br = s && s.bitRate ? (s.bitRate >= 1000000 ? (s.bitRate / 1000000).toFixed(1) + ' Mbps' : Math.round(s.bitRate / 1000) + ' Kbps') : 'غير معروف';
+    var acodec = 'غير معروف';
+    if (s && s.audio) acodec = s.audio.atmos ? 'Dolby Atmos' : s.audio.codec ? s.audio.codec.toUpperCase() : 'غير معروف';
+    var direct = cur.jfDirect === false ? 'محوّل (بلا Atmos)' : 'مباشر';
+    var lines = res + '  •  ' + hdr + '  •  ' + fps + '\n' + vcodec + '  •  ' + br + '\n' + acodec + '  •  ' + direct;
+    try {
+      var q = video.getVideoPlaybackQuality ? video.getVideoPlaybackQuality() : null;
+      if (q && q.droppedVideoFrames > 0) lines += '\nإطارات مُسقطة: ' + q.droppedVideoFrames;
+    } catch (e) { }
+    return lines;
+  }
+  function renderBadge() { var n = $('#pl-badge'); if (n) n.textContent = badgeText(); }
+  function showBadge(ms) {
+    renderBadge();
+    var n = $('#pl-badge'); if (!n) return;
+    n.classList.remove('hidden');
+    clearTimeout(badgeTimer);
+    badgeTimer = setTimeout(function () { n.classList.add('hidden'); }, ms || 6000);
+  }
+  function hideBadge() { var n = $('#pl-badge'); if (n) n.classList.add('hidden'); clearTimeout(badgeTimer); }
+  function toggleBadge() { var n = $('#pl-badge'); if (n && n.classList.contains('hidden')) showBadge(); else hideBadge(); }
+
+  /* Live alternate: the other live format (Xtream serves the same channel
+     as .ts and as .m3u8). When one container will not play on this TV, the
+     other often will. Returns null for URLs with no such twin. */
+  function liveAltUrl(url) {
+    if (!url) return null;
+    if (/\.m3u8(\?|$)/i.test(url)) return url.replace(/\.m3u8/i, '.ts');
+    if (/\.ts(\?|$)/i.test(url)) return url.replace(/\.ts/i, '.m3u8');
+    return null;
+  }
+  var altIndex = 0;
+  function tryAlternate() {
+    if (!cur || !cur.alternates || altIndex >= cur.alternates.length) return false;
+    var u = cur.alternates[altIndex++];
+    cur.jfDirect = false;   /* an alternate is never the untouched original */
+    msg('الصيغة غير مدعومة — جارِ تجربة بديل…');
+    show('#pl-spin', true);
+    video.src = u; video.load(); safePlay();
+    return true;
+  }
 
   function show(id, on) { var n = $(id); if (on) n.classList.remove('hidden'); else n.classList.add('hidden'); }
   function msg(text) { $('#pl-msg').textContent = text || ''; show('#pl-msg', !!text); }
@@ -120,6 +181,7 @@ AZ.player = (function () {
     video = $('#video');
     introSkipped = false;
     retried = false;
+    altIndex = 0; badgeShownFor = null; hideBadge();
     msg('');
     show('#player', true);
     show('#pl-spin', true);
@@ -136,15 +198,22 @@ AZ.player = (function () {
   function onCanPlay() {
     show('#pl-spin', false);
     if (cur && cur.startAt && !cur.live && video.currentTime < 1) { try { video.currentTime = cur.startAt; } catch (e) { } cur.startAt = 0; }
+    if (cur && badgeShownFor !== cur) { badgeShownFor = cur; showBadge(); }
   }
   function onError() {
     show('#pl-spin', false);
+    /* Phase 5 — fallback chain, not a black screen: live retries the same
+       URL once (the provider may still count the old connection), then
+       tries the alternate format / the Jellyfin transcode; VOD goes
+       straight to the alternate. A transcode loses Atmos — the badge says
+       "محوّل" when it is playing. */
     if (cur && cur.live && !retried) {           // the provider may still count the last connection for ~10 s
       retried = true;
       msg('جارِ إعادة المحاولة…');
       setTimeout(function () { if (cur) { video.src = cur.url; video.load(); safePlay(); } }, 3500);
       return;
     }
+    if (tryAlternate()) return;
     msg('تعذر تشغيل هذا البث على هذه الشاشة.\nقد تكون الصيغة غير مدعومة أو السيرفر رفض الاتصال.');
   }
 
@@ -153,7 +222,8 @@ AZ.player = (function () {
     var i = (cur.index + step + cur.list.length) % cur.list.length;
     var ch = cur.list[i];
     cur.index = i; cur.url = ch.url; cur.title = ch.name; cur.sub = ch.group;
-    retried = false; msg('');
+    cur.jfStreams = null; cur.jfDirect = true;
+    retried = false; altIndex = 0; badgeShownFor = null; hideBadge(); msg('');
     renderOsd(); osd();
     show('#pl-spin', true);
     video.src = ch.url; video.load(); safePlay();
@@ -161,6 +231,8 @@ AZ.player = (function () {
 
   function webKey(code) {
     var K = AZ.keys;
+    /* Phase 5 — Info button: the quality badge, top-left (live and VOD). */
+    if (AZ.isKey(code, K.INFO)) { toggleBadge(); return true; }
     if (AZ.isKey(code, K.BACK)) { close(); return true; }
     if (cur.live) {
       if (code === K.UP || AZ.isKey(code, K.CHUP)) { zap(-1); return true; }
@@ -222,6 +294,7 @@ AZ.player = (function () {
       try { video.load(); } catch (e) { }
     }
     clearInterval(saveTimer);
+    hideBadge();
     show('#player', false); show('#pl-osd', false); msg('');
     AZ.onKey = null;
     cues = null; subToken++; setSub('');
@@ -233,7 +306,13 @@ AZ.player = (function () {
   function init() {
     video = $('#video');
     video.addEventListener('canplay', onCanPlay);
-    video.addEventListener('playing', function () { show('#pl-spin', false); msg(''); });
+    video.addEventListener('playing', function () {
+      show('#pl-spin', false); msg('');
+      /* Dimensions are certain now — show the badge, or refresh it if the
+         earlier canplay read them before they arrived. */
+      if (cur && badgeShownFor !== cur) { badgeShownFor = cur; showBadge(); }
+      else if (cur) renderBadge();
+    });
     video.addEventListener('waiting', function () { show('#pl-spin', true); });
     video.addEventListener('error', onError);
     $('#video2').addEventListener('error', function () { if (dualState) AZ.toast('تعذر تشغيل قناة الصوت', 5000); });
@@ -472,10 +551,23 @@ AZ.player = (function () {
         }
         nativeOpen = true;
         var list = opts.live && opts.list ? opts.list.map(function (c) { return { url: c.url, name: c.name, group: c.group }; }) : [];
+        /* Phase 5 — hand the native player the quality settings and the
+           fallback URLs with the play request: the native screen applies
+           frame-rate matching, picture-quality caps, passthrough and the
+           best-audio choice itself, and tries the alternates when the first
+           format fails. Live alternates: the other live container. */
+        var alts = (opts.alternates || []).slice();
+        if (opts.live) { var la = liveAltUrl(opts.url); if (la) alts.push(la); }
         window.AZNative.play(JSON.stringify({ url: opts.url, title: opts.title || '', sub: opts.sub || '', live: !!opts.live,
-          startMs: Math.floor((opts.startAt || 0) * 1000), list: list, index: opts.index || 0 }));
+          startMs: Math.floor((opts.startAt || 0) * 1000), list: list, index: opts.index || 0,
+          frameRate: s.frameRate || 'auto', pictureQuality: s.pictureQuality || 'best',
+          passthrough: s.audioPassthrough !== false, direct: opts.jfDirect !== false,
+          alternates: alts }));
         return;
       }
+      /* Phase 5 — live web playback gets the other live container as its
+         fallback, same as the native player. */
+      if (opts.live && !opts.alternates) { var la = liveAltUrl(opts.url); if (la) opts.alternates = [la]; }
       AZ.onKey = function (code) { return webKey(code); };
       startWeb();
     },

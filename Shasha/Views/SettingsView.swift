@@ -30,6 +30,11 @@ struct SettingsView: View {
     @AppStorage(SettingsKey.showRatings) private var showRatings = true
     @AppStorage(SettingsKey.matchContent) private var matchContent = true
     @AppStorage(SettingsKey.maxBitrate) private var maxBitrate = 0
+    // Phase 5: picture quality (drives the real bitrate cap), Atmos
+    // passthrough, and the top-left quality badge.
+    @AppStorage(SettingsKey.pictureQuality) private var pictureQualityRaw = PictureQuality.best.rawValue
+    @AppStorage(SettingsKey.audioPassthrough) private var audioPassthrough = true
+    @AppStorage(SettingsKey.showQualityBadge) private var showQualityBadge = true
     @AppStorage(SettingsKey.heroBackdropStyle) private var heroBackdropStyle = HeroBackdropStyle.cinematic.rawValue
     @AppStorage(SettingsKey.heroDim) private var heroDim = HeroBackdropStyle.defaultDim
     @AppStorage(SettingsKey.heroShowCast) private var heroShowCast = true
@@ -507,14 +512,28 @@ struct SettingsView: View {
     @ViewBuilder
     private var playbackSection: some View {
         Section {
-            Picker("أعلى جودة", selection: $maxBitrate) {
-                Text("الأصلية — بدون أي تحويل (الأفضل)").tag(0)
-                Text("80 ميغابت — 4K").tag(80_000_000)
-                Text("40 ميغابت").tag(40_000_000)
-                Text("20 ميغابت — 1080p").tag(20_000_000)
-                Text("8 ميغابت — للإنترنت البطيء").tag(8_000_000)
+            // Phase 5: one choice that really drives the pipeline — the
+            // Jellyfin bitrate cap, the AVPlayer peak bitrate, and which
+            // copy SourcePicker ranks first (a "saver" user is not
+            // offered a 4K copy first).
+            Picker("جودة الصورة", selection: $pictureQualityRaw) {
+                ForEach(PictureQuality.allCases) { q in Text(q.label).tag(q.rawValue) }
+            }
+            .onChange(of: pictureQualityRaw) { _, raw in
+                if let q = PictureQuality(rawValue: raw) {
+                    PictureQuality.apply(q)
+                    maxBitrate = q.maxBitrate
+                }
             }
             Toggle("مطابقة الشاشة للفيديو (4K، HDR، Dolby Vision، معدل الإطارات)", isOn: $matchContent)
+            Toggle("تمرير الصوت إلى جهاز الاستقبال (Dolby Digital / Atmos)", isOn: $audioPassthrough)
+            Text("مفعّل: يصل الصوت الرقمي إلى جهاز الاستقبال دون فك ترميز، فيسمع Atmos كما هو. متوقف: يفك النظام الترميز إلى PCM متعدد القنوات. على Mac بلا جهاز صوت خارجي لا فرق يُسمع — السماعات الداخلية تستقبل PCM دائماً.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Toggle("إظهار شارة الجودة أعلى اليسار أثناء التشغيل", isOn: $showQualityBadge)
+            Text("الشارة تعرض ما يُشغَّل فعلاً (الدقة، HDR، معدل الإطارات، الترميز، Atmos، مباشر أم محوّل) — لا ما هو مكتوب في البيانات فقط.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
             // Phase 3 auto-skip (off by default): intro / recap / preview
             // jump past on their own. Credits never auto-skip. Positions
             // come from IntroDB (no key) first, then the Jellyfin server.

@@ -437,9 +437,67 @@ AZ.jf = {
     var s = AZ.store.jellyfin();
     return s.server + '/Items/' + id + '/Images/' + (type || 'Primary') + '?maxHeight=' + (h || 480) + '&quality=85';
   },
-  streamUrl: function (id, sourceId) {
+  streamUrl: function (id, sourceId, audioIndex) {
     var s = AZ.store.jellyfin();
-    return s.server + '/Videos/' + id + '/stream?static=true&api_key=' + encodeURIComponent(s.token) + (sourceId ? '&MediaSourceId=' + encodeURIComponent(sourceId) : '');
+    return s.server + '/Videos/' + id + '/stream?static=true&api_key=' + encodeURIComponent(s.token)
+      + (sourceId ? '&MediaSourceId=' + encodeURIComponent(sourceId) : '')
+      + (audioIndex !== null && audioIndex !== undefined ? '&AudioStreamIndex=' + audioIndex : '');
+  },
+  /* Phase 5 — the transcode fallback: when the original file will not play
+     on this TV, Jellyfin re-encodes it to H.264/AAC HLS. It keeps the
+     picture watchable, but a transcode always loses Dolby Atmos and the
+     original codecs — the badge says "محوّل" when this URL is playing.
+     Caps follow the picture-quality setting. */
+  transcodeUrl: function (id, sourceId, audioIndex) {
+    var s = AZ.store.jellyfin(), q = AZ.store.settings().pictureQuality || 'best';
+    var caps = q === 'data' ? { w: 1280, br: 3000000 } : q === 'balanced' ? { w: 1920, br: 8000000 } : { w: 3840, br: 40000000 };
+    return s.server + '/Videos/' + id + '/master.m3u8?api_key=' + encodeURIComponent(s.token)
+      + (sourceId ? '&MediaSourceId=' + encodeURIComponent(sourceId) : '')
+      + '&VideoCodec=h264&AudioCodec=aac&MaxWidth=' + caps.w + '&VideoBitrate=' + caps.br + '&AudioBitrate=256000'
+      + (audioIndex !== null && audioIndex !== undefined ? '&AudioStreamIndex=' + audioIndex : '');
+  },
+  /* Phase 5 — best audio track, from the server's own stream list: an
+     Atmos track wins outright; then the highest bitrate; among tracks within
+     15% of that bitrate, Arabic wins. Atmos is read from the stream profile
+     (ffprobe reports "Dolby Digital Plus + Dolby Atmos" for E-AC-3 JOC);
+     the native player re-checks the real format and its badge is the
+     final word — on Android, E-AC-3 JOC is Atmos for certain. */
+  bestAudioStream: function (streams) {
+    var aud = (streams || []).filter(function (st) { return st.Type === 'Audio'; });
+    if (!aud.length) return null;
+    function atmos(st) { return st.Codec === 'eac3' && /atmos/i.test(st.Profile || ''); }
+    function ar(st) { return (st.Language || '').toLowerCase().indexOf('ar') === 0; }
+    var maxBr = 0;
+    aud.forEach(function (st) { maxBr = Math.max(maxBr, st.BitRate || 0); });
+    var floor = maxBr * 0.85;
+    var best = null, bestScore = -1;
+    aud.forEach(function (st) {
+      var br = st.BitRate || 0;
+      if (br < floor && !atmos(st)) return;
+      var score = br + (atmos(st) ? 10000000 : 0) + (ar(st) ? 50000 : 0) + ((st.Channels || 0) * 1000);
+      if (score > bestScore) { bestScore = score; best = st; }
+    });
+    return best;
+  },
+  /* Phase 5 — what the server says this file is (codecs, size, frame rate,
+     HDR range, Atmos, bitrate). Real data from MediaSources/MediaStreams,
+     not the title. The web badge combines it with the <video> element's
+     actual width/height; the native badge uses the ExoPlayer Format. */
+  streamSummary: function (source) {
+    if (!source) return null;
+    var streams = source.MediaStreams || [], v = null, sum = { direct: true, atmos: false };
+    streams.forEach(function (st) { if (st.Type === 'Video' && !v) v = st; });
+    if (v) {
+      sum.vCodec = (v.Codec || '').toLowerCase();
+      sum.width = v.Width || 0; sum.height = v.Height || 0;
+      sum.bitRate = v.BitRate || source.Bitrate || 0;
+      sum.frameRate = v.AverageFrameRate || v.RealFrameRate || 0;
+      sum.range = v.VideoRange || '';
+    }
+    var a = AZ.jf.bestAudioStream(streams);
+    if (a) sum.audio = { index: a.Index, codec: (a.Codec || '').toLowerCase(), language: a.Language || '', bitRate: a.BitRate || 0, channels: a.Channels || 0, atmos: (a.Codec === 'eac3' && /atmos/i.test(a.Profile || '')) };
+    if (sum.audio) sum.atmos = sum.audio.atmos;
+    return sum;
   },
   reportStopped: function (id, seconds) {
     return AZ.jf.post('/Sessions/Playing/Stopped', { ItemId: id, PositionTicks: Math.floor(seconds * 1e7) });

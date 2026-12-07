@@ -950,11 +950,20 @@ AZ.screens.jfItem = function (base) {
     return m ? { movie: { ids: m } } : null;
   }
   function playItem(it, from, title, sub) {
-    var src = it.MediaSources && it.MediaSources[0] ? it.MediaSources[0].Id : null;
+    /* Phase 5 — play the original file untouched (direct), with the best
+       audio track already chosen (Atmos first, then quality, then Arabic)
+       via AudioStreamIndex, and the transcode stream as the fallback when
+       the TV cannot play the original. The badge reports which one is
+       actually playing. */
+    var src = it.MediaSources && it.MediaSources[0] ? it.MediaSources[0] : null;
+    var sum = src ? AZ.jf.streamSummary(src) : null;
+    var audioIdx = sum && sum.audio ? sum.audio.index : null;
     var key = 'jf:' + it.Id;
-    AZ.player.play({ url: AZ.jf.streamUrl(it.Id, src), title: title, sub: sub, startAt: from, jfId: it.Id, trakt: traktFor(it),
+    AZ.player.play({ url: AZ.jf.streamUrl(it.Id, src && src.Id, audioIdx), title: title, sub: sub, startAt: from, jfId: it.Id, trakt: traktFor(it),
+      jfDirect: true, jfStreams: sum,
+      alternates: src ? [AZ.jf.transcodeUrl(it.Id, src.Id, audioIdx)] : [],
       subs: AZ.subs ? AZ.subs.forJellyfin(it) : null,
-      progress: { key: key, title: title, sub: sub, poster: AZ.jf.image(base.Type === 'Episode' ? (base.SeriesId || base.Id) : base.Id, 'Primary', 480), open: { t: 'jf', id: it.Id, source: src } },
+      progress: { key: key, title: title, sub: sub, poster: AZ.jf.image(base.Type === 'Episode' ? (base.SeriesId || base.Id) : base.Id, 'Primary', 480), open: { t: 'jf', id: it.Id, source: src && src.Id } },
       onClose: function () { if (block) block.refresh(); else movieButtons(); } });
   }
   function startPos(it) {
@@ -1185,6 +1194,19 @@ AZ.screens.settings = function () {
     ];
     if (AZ.platform === 'android') opts.push(line('المشغل: ' + (s.player === 'external' ? 'مشغل خارجي (VLC / MX Player)' : 'المشغل المدمج'), 'اضغط للتبديل', function () {
       s.player = s.player === 'external' ? 'internal' : 'external'; AZ.store.saveSettings(s); build();
+    }));
+    /* Phase 5 — the player: quality settings that really do something. */
+    var qNames = { best: 'الأفضل (بلا حد)', balanced: 'متوازنة (1080p)', data: 'توفير بيانات (720p)' };
+    var qOrder = ['best', 'balanced', 'data'];
+    opts.push(line('جودة الصورة: ' + (qNames[s.pictureQuality] || qNames.best), 'تؤثر فعلاً في المسار الذي يختاره المشغل — الأفضل يختار أعلى جودة متاحة، وتوفير البيانات يحدها بـ 720p', function () {
+      var i = qOrder.indexOf(s.pictureQuality);
+      s.pictureQuality = qOrder[(i + 1) % qOrder.length]; AZ.store.saveSettings(s); build();
+    }));
+    opts.push(line('مطابقة معدل الإطارات: ' + (s.frameRate === 'off' ? 'مطفأة' : 'تلقائي'), 'يغيّر التلفزيون تردده لمطابقة الفيديو (24/25/50/60) بدل تحويله — Android TV فقط؛ صفحة الويب لا تملك هذه الإمكانية', function () {
+      s.frameRate = s.frameRate === 'off' ? 'auto' : 'off'; AZ.store.saveSettings(s); build();
+    }));
+    if (AZ.platform === 'android') opts.push(line('تمرير الصوت: ' + (s.audioPassthrough === false ? 'مطفأ' : 'مفعّل'), 'يمرر Dolby Atmos و Dolby Digital إلى جهاز الصوت عبر HDMI — يحتاج تلفزيوناً وجهاز صوت يدعمانه، وإلا يفك المشغل الصوت بنفسه', function () {
+      s.audioPassthrough = s.audioPassthrough === false; AZ.store.saveSettings(s); build();
     }));
     opts.push(line('الترجمة العربية: ' + (s.subs === 'off' ? 'مطفأة' : 'تعمل تلقائياً'), 'تبحث في Jellyfin ومجلد الترجمات وبجانب ملف الفيديو', function () {
       s.subs = s.subs === 'off' ? 'on' : 'off'; AZ.store.saveSettings(s); build();
