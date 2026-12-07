@@ -1,0 +1,213 @@
+/* Tabs, a back stack of screens, and the building blocks (cards, channel tiles, grids, modals). */
+AZ.ui = (function () {
+  var tabs = [];          // [{id, label, make: function () -> screen}]
+  var active = -1;
+  var stack = [];         // [{screen, node, lastFocus}]
+  var tabTimer = null;
+
+  function host() { return $('#screen'); }
+
+  function mount(screen) {
+    var node = el('div.screen-node', { style: { position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 } });
+    host().appendChild(node);
+    var entry = { screen: screen, node: node, lastFocus: null };
+    stack.push(entry);
+    screen.render(node, entry);
+    return entry;
+  }
+
+  function top() { return stack[stack.length - 1]; }
+
+  function renderTabs() {
+    var bar = clear($('#tabs'));
+    tabs.forEach(function (t, i) {
+      var b = el('div.tab.f' + (i === active ? '.on' : ''), { tabindex: -1, 'data-tab': i, text: t.label,
+        onclick: function () { if (i !== active) setTab(i); AZ.nav.first(top() && top().node); } });
+      b.addEventListener('azfocus', function () {
+        clearTimeout(tabTimer);
+        if (i !== active) tabTimer = setTimeout(function () { if (document.activeElement === b) setTab(i); }, 380);
+      });
+      bar.appendChild(b);
+    });
+    var tb = $('#topbar'); tb.setAttribute('data-region', 'top');
+  }
+
+  function setTab(i) {
+    stack.forEach(function (e) { if (e.screen.destroy) e.screen.destroy(); host().removeChild(e.node); });
+    stack = [];
+    active = i;
+    $all('.tab').forEach(function (b, j) { b.classList.toggle('on', j === i); });
+    AZ.nav.forget('content');
+    mount(tabs[i].make());
+    try { sessionStorage.setItem('aztv.tab', tabs[i].id); } catch (e) { }
+  }
+
+  function push(screen) {
+    var prev = top();
+    if (prev) { prev.lastFocus = document.activeElement; prev.node.style.display = 'none'; }
+    var entry = mount(screen);
+    if (!entry.screen.keepFocus) AZ.nav.first(entry.node);
+    return entry;
+  }
+
+  function pop() {
+    if (stack.length < 2) return false;
+    var e = stack.pop();
+    if (e.screen.destroy) e.screen.destroy();
+    host().removeChild(e.node);
+    var t = top();
+    t.node.style.display = '';
+    if (t.screen.onResume) t.screen.onResume();
+    AZ.nav.restore(t.lastFocus, t.node);
+    return true;
+  }
+
+  function exitApp() {
+    if (AZ.platform === 'android') { window.AZNative.exit(); return; }
+    if (AZ.platform === 'webos') {
+      try { if (window.webOS && webOS.platformBack) { webOS.platformBack(); return; } } catch (e) { }
+      try { window.PalmSystem && PalmSystem.platformBack(); } catch (e) { }
+      return;
+    }
+  }
+
+  return {
+    init: function (list, startId) {
+      tabs = list;
+      var start = 0;
+      list.forEach(function (t, i) { if (t.id === startId) start = i; });
+      active = start;
+      renderTabs();
+      setTab(start);
+      setTimeout(function () { AZ.nav.focus($('.tab.on')); }, 0);
+    },
+    setTabs: function (list) {
+      var id = tabs[active] ? tabs[active].id : null;
+      tabs = list;
+      var idx = 0; list.forEach(function (t, i) { if (t.id === id) idx = i; });
+      active = idx;
+      renderTabs();
+    },
+    goTab: function (id) { tabs.forEach(function (t, i) { if (t.id === id) { setTab(i); renderTabs(); AZ.nav.focus($('.tab.on')); } }); },
+    reloadTab: function () { setTab(active); },
+    push: push,
+    /* After a screen finishes loading: focus its first item when nothing useful has focus. */
+    ensureFocus: function (node) {
+      var ae = document.activeElement;
+      if (ae && ae.classList && ae.classList.contains('f') && document.body.contains(ae) && ae.offsetParent !== null) return;
+      AZ.nav.first(node);
+    },
+    pop: pop,
+    back: function () {
+      if (pop()) return true;
+      var ae = document.activeElement;
+      if (!ae || !ae.classList.contains('tab')) { AZ.nav.focus($('.tab.on')); return true; }
+      exitApp();
+      return true;
+    },
+
+    /* ---------- building blocks ---------- */
+
+    loading: function (text) { return el('div.loading', { text: text || 'جارِ التحميل…' }); },
+    empty: function (text) { return el('div.empty', { text: text }); },
+
+    poster: function (item, onclick) {
+      var pal = AZ.paletteFor(item.name);
+      var img = el('div.img');
+      if (item.poster) img.style.backgroundImage = cssUrl(item.poster);
+      else img.appendChild(el('div.ph', { style: { background: pal[0], color: pal[1] }, text: item.name }));
+      var kids = [img, el('div.t', { text: item.name })];
+      if (item.rating) kids.push(el('div.badge', { text: '★ ' + Number(item.rating).toFixed(1) }));
+      if (item.progress) kids.push(el('div.prog', null, el('i', { style: { width: Math.round(item.progress * 100) + '%' } })));
+      var c = el('div.card.f' + (item.wide ? '.wide' : ''), { tabindex: -1, onclick: onclick }, kids);
+      if (item.poster) {   // fall back to the coloured placeholder when the image fails
+        var probe = new Image();
+        probe.onerror = function () { img.style.backgroundImage = ''; img.appendChild(el('div.ph', { style: { background: pal[0], color: pal[1] }, text: item.name })); };
+        probe.src = item.poster;
+      }
+      return c;
+    },
+
+    channelTile: function (ch, onclick) {
+      var pal = AZ.paletteFor(ch.name);
+      var logo;
+      if (ch.logo) {
+        logo = el('img', { src: ch.logo, alt: '' });
+        logo.onerror = function () { logo.parentNode && logo.parentNode.replaceChild(el('div.logo-ph', { style: { background: pal[0], color: pal[1] }, text: AZ.initials(ch.name) }), logo); };
+      } else logo = el('div.logo-ph', { style: { background: pal[0], color: pal[1] }, text: AZ.initials(ch.name) });
+      return el('div.ch.f', { tabindex: -1, onclick: onclick }, [logo, el('div.n', { text: ch.name }), AZ.store.isFav(ch.id) ? el('div.star', { text: '★' }) : null]);
+    },
+
+    /* Renders items into gridNode in batches; more are added as focus nears the end. */
+    grid: function (gridNode, items, make, batch) {
+      batch = batch || 60;
+      var shown = 0;
+      function more() {
+        var end = Math.min(items.length, shown + batch);
+        var frag = document.createDocumentFragment();
+        for (var i = shown; i < end; i++) {
+          var n = make(items[i], i);
+          n.setAttribute('data-i', i);
+          frag.appendChild(n);
+        }
+        gridNode.appendChild(frag);
+        shown = end;
+      }
+      more();
+      gridNode.addEventListener('azfocus', function (e) {
+        var i = Number(e.target.getAttribute('data-i'));
+        if (i >= shown - 16 && shown < items.length) more();
+      });
+    },
+
+    row: function (title, nodes) {
+      if (!nodes.length) return null;
+      return el('div', null, [el('h2', { text: title }), el('div.row.sx', null, nodes)]);
+    },
+
+    modal: function (build) {
+      var layer = $('#layer');
+      var prevFocus = document.activeElement;
+      var box = el('div.modal.sy');
+      clear(layer).appendChild(box);
+      function close() {
+        AZ.backHandlers.pop();
+        clear(layer);
+        AZ.nav.restore(prevFocus, top() && top().node);
+      }
+      AZ.backHandlers.push(close);
+      build(box, close);
+      AZ.nav.first(box);
+      return close;
+    },
+
+    confirm: function (text, yesLabel, onYes) {
+      AZ.ui.modal(function (box, close) {
+        box.appendChild(el('h2', { text: text }));
+        box.appendChild(el('div', null, [
+          el('div.btn.primary.f', { tabindex: -1, text: yesLabel, onclick: function () { close(); onYes(); } }),
+          el('div.btn.f', { tabindex: -1, text: 'إلغاء', onclick: close })
+        ]));
+      });
+    },
+
+    /* Text field with label. Enter on the field opens the TV keyboard; Down leaves it. */
+    field: function (label, value, opts) {
+      opts = opts || {};
+      var input = el('input.f', { type: opts.password ? 'password' : 'text', value: value || '', placeholder: opts.placeholder || '',
+        dir: opts.ltr ? 'ltr' : null, autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' });
+      input.setAttribute('enterkeyhint', opts.onEnter ? 'search' : 'next');
+      // TV keyboards take over the arrow keys, so the keyboard's Enter/Next key moves on to the next field.
+      input.addEventListener('keydown', function (e) {
+        if (e.keyCode !== 13) return;
+        e.preventDefault();
+        if (opts.onEnter) { input.blur(); opts.onEnter(input.value); AZ.nav.focus(input); return; }
+        var box = input.closest('.modal') || input.closest('.screen-node') || document.body;
+        var all = $all('.f', box);
+        var next = all[all.indexOf(input) + 1];
+        if (next) { if (next.tagName !== 'INPUT') input.blur(); AZ.nav.focus(next); }
+      });
+      return { node: el('div', null, [el('div.field-label', { text: label }), input]), input: input };
+    }
+  };
+})();

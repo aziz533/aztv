@@ -1,0 +1,1243 @@
+/* The app's screens. Each screen is {render(node), destroy?, onResume?}. */
+AZ.screens = {};
+
+function noSetup(text) {
+  return el('div.empty', null, [
+    el('div', { text: text }),
+    el('div', { style: { marginTop: '3rem' } }, el('div.btn.primary.f', { tabindex: -1, text: 'فتح الإعدادات', onclick: function () { AZ.ui.goTab('settings'); } }))
+  ]);
+}
+
+function hasIptv() { return AZ.store.accounts().length + AZ.store.playlists().length > 0; }
+
+function accountById(id) {
+  var list = AZ.store.accounts();
+  for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+  return null;
+}
+
+/* Plays whatever a "continue watching" entry points at. */
+function playEntry(entry, fromStart, onClose) {
+  var o = entry.open || {};
+  var url = null, jfId = null;
+  if (o.t === 'x') {
+    var acc = accountById(o.acc);
+    if (!acc) { AZ.toast('الاشتراك الخاص بهذا العنصر لم يعد موجوداً'); return; }
+    url = AZ.xtream.streamUrl(acc, o.path, o.id, o.ext || 'mp4');
+  } else if (o.t === 'jf') {
+    if (!AZ.store.jellyfin()) { AZ.toast('سيرفر Jellyfin غير مضاف'); return; }
+    url = AZ.jf.streamUrl(o.id, o.source); jfId = o.id;
+  }
+  if (!url) return;
+  var subs = o.t === 'jf' ? AZ.subs.forJellyfin({ Id: o.id, Name: entry.title }) : AZ.subs.lookup(entry.title, o.id, url);
+  AZ.player.play({ url: url, title: entry.title, sub: entry.sub, startAt: fromStart ? 0 : entry.pos, subs: subs,
+    progress: { key: entry.key, title: entry.title, sub: entry.sub, poster: entry.poster, open: o }, jfId: jfId, onClose: onClose });
+}
+
+function resumeButtons(entry, onPlay) {
+  var nodes = [];
+  if (entry && entry.pos > 30) {
+    nodes.push(el('div.btn.primary.f', { tabindex: -1, text: '▶ استئناف من ' + AZ.fmtTime(entry.pos), onclick: function () { onPlay(entry.pos); } }));
+    nodes.push(el('div.btn.f', { tabindex: -1, text: 'من البداية', onclick: function () { onPlay(0); } }));
+  } else {
+    nodes.push(el('div.btn.primary.f', { tabindex: -1, text: '▶ تشغيل', onclick: function () { onPlay(0); } }));
+  }
+  return nodes;
+}
+
+/* ---------------- Hero Page (home) ---------------- */
+/* One normalised hero model, whatever its source:
+   {title, sub, plot, image, palette, progress (0..1|null), pos, dur, live, play(fromStart)}.
+   The backdrop is the item's poster/backdrop when one exists; a live channel has no
+   full-bleed artwork, so it keeps its palette colour instead of a stretched logo. */
+function heroFromRecent(e, onClose) {
+  return {
+    title: e.title, sub: e.sub || '', plot: '', image: e.poster || '', palette: AZ.paletteFor(e.title),
+    progress: e.dur ? e.pos / e.dur : 0, pos: e.pos || 0, dur: e.dur || 0, live: false,
+    play: function (fromStart) { playEntry(e, fromStart, onClose); }
+  };
+}
+function heroFromJellyfin(it, onClose) {
+  var ud = it.UserData || {};
+  var name = it.Type === 'Episode' ? (it.SeriesName || it.Name) : it.Name;
+  var sub = it.Type === 'Episode' ? ('م' + (it.ParentIndexNumber || '') + ' ح' + (it.IndexNumber || '') + ' — ' + it.Name) : '';
+  var pos = ud.PlaybackPositionTicks ? ud.PlaybackPositionTicks / 1e7 : 0;
+  var prog = ud.PlayedPercentage ? ud.PlayedPercentage / 100 : 0;
+  var dur = it.RunTimeTicks ? it.RunTimeTicks / 1e7 : (prog > 0 ? pos / prog : 0);
+  var backdropId = it.Type === 'Episode' && it.SeriesId ? it.SeriesId : it.Id;
+  var entry = { key: 'jf:' + it.Id, title: name, sub: sub, poster: AZ.jf.image(backdropId, 'Backdrop', 1080),
+    pos: pos, dur: dur, open: { t: 'jf', id: it.Id } };
+  return {
+    title: name, sub: sub, plot: it.Overview || '', image: AZ.jf.image(backdropId, 'Backdrop', 1080),
+    palette: AZ.paletteFor(name), progress: prog, pos: pos, dur: dur, live: false,
+    play: function (fromStart) { playEntry(entry, fromStart, onClose); }
+  };
+}
+function heroFromChannel(ch, list, i) {
+  return {
+    title: ch.name, sub: (ch.group || '') + '  •  بث مباشر', plot: '', image: '', palette: AZ.paletteFor(ch.name),
+    progress: null, pos: 0, dur: 0, live: true, ch: ch,
+    play: function () { AZ.player.play({ url: ch.url, title: ch.name, sub: ch.group, live: true, list: list, index: i }); }
+  };
+}
+
+/* ---------------- Home rows layout (Phase 3) ----------------
+   Rows the viewer can reorder / rename / hide in the rows editor:
+   'continue' (local continue-watching), 'favs', 'jf' (Jellyfin resume),
+   'group:<name>' (one row per channel group). Saved in store.homeLayout. */
+function homeDefaultLayout(groups) {
+  var rows = [
+    { id: 'continue', title: 'متابعة المشاهدة', visible: true },
+    { id: 'favs', title: 'القنوات المفضلة', visible: true },
+    { id: 'jf', title: 'متابعة Jellyfin', visible: true }
+  ];
+  (groups || []).slice(0, 3).forEach(function (g) { rows.push({ id: 'group:' + g, title: 'قنوات: ' + g, visible: true }); });
+  return rows;
+}
+function homeMergedLayout(groups) {
+  var saved = AZ.store.homeLayout();
+  var defs = homeDefaultLayout(groups);
+  if (!saved) return defs;
+  var out = saved.filter(function (r) {
+    return defs.some(function (d) { return d.id === r.id; }) || r.id.indexOf('group:') === 0;
+  });
+  defs.forEach(function (d) { if (!out.some(function (r) { return r.id === d.id; })) out.push(d); });
+  return out;
+}
+
+/* Rows editor: reorder / rename / hide rows, add a channel-group row. */
+AZ.screens.homeRows = function () {
+  var root, groups = [];
+  function saveAndRebuild(rows) { AZ.store.saveHomeLayout(rows); build(); }
+  function build() {
+    clear(root);
+    var scroll = root.appendChild(el('div.scroll.sy', { 'data-region': 'content' }));
+    scroll.appendChild(el('h1', { text: 'تخصيص صفوف الرئيسية' }));
+    scroll.appendChild(el('p.muted', { style: { fontSize: '2rem', marginTop: '-1rem' }, text: 'رتّب الصفوف وأعد تسميتها وأخفِ ما لا تريده. صف «متابعة المشاهدة» يبقى أولاً إن كان ظاهراً.' }));
+    var rows = homeMergedLayout(groups);
+    rows.forEach(function (row, idx) {
+      var lineEl = el('div.item-line.f', { tabindex: -1 }, [
+        el('div.grow', null, [
+          el('div', { text: (row.visible ? '' : '🙈 ') + row.title }),
+          el('div.muted', { style: { fontSize: '1.9rem' }, text: row.id === 'jf' ? 'من سيرفر Jellyfin' : row.id.indexOf('group:') === 0 ? 'قنوات من اشتراكك' : 'صف مدمج' })
+        ]),
+        el('div.btn.f', { tabindex: -1, text: '↑', onclick: function () {
+          if (idx > 0) { var t = rows[idx - 1]; rows[idx - 1] = row; rows[idx] = t; saveAndRebuild(rows); }
+        } }),
+        el('div.btn.f', { tabindex: -1, text: '↓', onclick: function () {
+          if (idx < rows.length - 1) { var t = rows[idx + 1]; rows[idx + 1] = row; rows[idx] = t; saveAndRebuild(rows); }
+        } }),
+        el('div.btn.f', { tabindex: -1, text: row.visible ? 'إخفاء' : 'إظهار', onclick: function () { row.visible = !row.visible; saveAndRebuild(rows); } }),
+        el('div.btn.f', { tabindex: -1, text: 'تسمية', onclick: function () {
+          AZ.ui.modal(function (box, close) {
+            box.appendChild(el('h2', { text: 'اسم الصف' }));
+            var f = AZ.ui.field('الاسم الجديد', row.title);
+            box.appendChild(f.node);
+            box.appendChild(el('div', null, [
+              el('div.btn.primary.f', { tabindex: -1, text: 'حفظ', onclick: function () {
+                var v = f.input.value.trim(); if (v) row.title = v; close(); saveAndRebuild(rows);
+              } }),
+              el('div.btn.f', { tabindex: -1, text: 'إلغاء', onclick: close })
+            ]));
+          });
+        } })
+      ]);
+      if (row.id.indexOf('group:') === 0) {
+        lineEl.appendChild(el('div.btn.f', { tabindex: -1, text: 'حذف', onclick: function () {
+          saveAndRebuild(rows.filter(function (r) { return r.id !== row.id; }));
+        } }));
+      }
+      scroll.appendChild(lineEl);
+    });
+    scroll.appendChild(el('div.btn.primary.f', { tabindex: -1, text: '+ إضافة صف قنوات', onclick: function () {
+      AZ.ui.modal(function (box, close) {
+        box.appendChild(el('h2', { text: 'اختر مجموعة قنوات' }));
+        if (!groups.length) box.appendChild(el('p.muted', { text: 'لا توجد مجموعات بعد — أضف اشتراك قنوات أولاً.' }));
+        groups.forEach(function (g) {
+          box.appendChild(el('div.item-line.f', { tabindex: -1, text: g, onclick: function () {
+            var rows2 = homeMergedLayout(groups);
+            if (!rows2.some(function (r) { return r.id === 'group:' + g; })) rows2.push({ id: 'group:' + g, title: 'قنوات: ' + g, visible: true });
+            close(); saveAndRebuild(rows2);
+          } }));
+        });
+        box.appendChild(el('div.btn.f', { tabindex: -1, text: 'إلغاء', onclick: close }));
+      });
+    } }));
+    scroll.appendChild(el('div.btn.f', { tabindex: -1, text: '↩ إعادة التعيين للافتراضي', onclick: function () {
+      AZ.store.saveHomeLayout(null); build(); AZ.toast('تمت إعادة تعيين الصفوف');
+    } }));
+  }
+  return {
+    render: function (n) {
+      root = n;
+      n.appendChild(AZ.ui.loading('جارِ تحميل المجموعات…'));
+      AZ.channels.load().then(function (d) { groups = d.groups || []; build(); })
+        .catch(function () { groups = []; build(); });
+    }
+  };
+};
+
+/* ---------------- Home ---------------- */
+AZ.screens.home = function () {
+  var root, heroNode = null, heroImage = '', heroPalette = null, focusTimer = null;
+  var heroTimer = null, heroCands = [], heroIdx = 0, heroHost = null;
+  /* Live hero: append "الآن: X • التالي: Y" from the EPG when the provider
+     has one; silently does nothing when it does not. */
+  function enrichLiveHero(content, hero) {
+    var acc = hero.ch && hero.ch.src ? accountById(hero.ch.src) : null;
+    if (!acc || !AZ.epg) return;
+    AZ.epg.nowNext(acc, hero.ch).then(function (r) {
+      if (!r.now && !r.next) return;
+      var meta = $('.hero-meta', content);
+      if (!meta || !document.contains(content)) return;
+      var parts = [];
+      if (r.now) parts.push('الآن: ' + r.now.title);
+      if (r.next) parts.push('التالي: ' + r.next.title + ' ' + AZ.fmtClock(r.next.start));
+      meta.textContent = (hero.sub ? hero.sub + '  •  ' : '') + parts.join('  •  ');
+    }).catch(function () { });
+  }
+  /* Rotate the hero between the first candidates (carousel mode only). */
+  function rotateHero() {
+    if (!heroHost || heroCands.length < 2 || !document.contains(heroHost)) return;
+    heroIdx = (heroIdx + 1) % heroCands.length;
+    var wasHeroFocus = heroNode && heroNode.contains(document.activeElement);
+    heroHost.innerHTML = '';
+    heroNode = renderHero(heroCands[heroIdx]);
+    heroHost.appendChild(heroNode);
+    heroImage = heroCands[heroIdx].image; heroPalette = heroCands[heroIdx].palette;
+    if (wasHeroFocus) { var pb = $('.hero-play', heroNode); if (pb) AZ.nav.focus(pb); }
+  }
+  /* Swap the hero backdrop (image loads first, so there is never a black frame;
+     the palette placeholder stays visible until it arrives). */
+  function setHeroBackdrop(url) {
+    if (!heroNode || !document.contains(heroNode)) return;
+    if (!AZ.store.settings().heroBg) return;
+    var bg = $('.hero-bg', heroNode);
+    if (!bg) return;
+    if (!url) { bg.style.backgroundImage = ''; return; }
+    var probe = new Image();
+    probe.onload = function () { if (document.contains(heroNode)) bg.style.backgroundImage = cssUrl(url); };
+    probe.src = url;
+  }
+  function heroImageFor(node) {
+    if (!node || !node.classList || !node.classList.contains('card')) return null;
+    var img = $('.img', node);
+    if (!img || !img.style.backgroundImage) return null;
+    var m = /url\("?(.*?)"?\)/.exec(img.style.backgroundImage);
+    return m ? m[1] : null;
+  }
+  function renderHero(hero) {
+    var s = AZ.store.settings();
+    var node = el('section.hero' + (s.heroBg ? '' : '.no-bg') + (s.heroMotion ? '.kb' : ''));
+    node.style.setProperty('--hero-dim', (s.heroDim / 100).toFixed(2));
+    var bg = el('div.hero-bg.ph');
+    bg.style.backgroundColor = hero.palette[0];
+    node.appendChild(bg);
+    node.appendChild(el('div.scrim-dim'));
+    node.appendChild(el('div.scrim-side'));
+    node.appendChild(el('div.scrim-bottom'));
+    var content = el('div.hero-content');
+    if (hero.live) content.appendChild(el('div.hero-badge', null, [el('span.dot'), 'مباشر الآن']));
+    else if (hero.progress) content.appendChild(el('div.hero-badge.resume', { text: 'متابعة المشاهدة' }));
+    content.appendChild(el('h1.hero-title', { text: hero.title }));
+    if (hero.sub) content.appendChild(el('div.hero-meta', { text: hero.sub }));
+    if (s.heroDesc && hero.plot) content.appendChild(el('p.hero-plot', { text: hero.plot }));
+    var actions = el('div.hero-actions');
+    var playBtn;
+    if (hero.live) {
+      playBtn = el('div.btn.primary.f.hero-play', { tabindex: -1, text: '▶ مشاهدة الآن', onclick: function () { hero.play(0); } });
+      actions.appendChild(playBtn);
+    } else if (hero.pos > 30) {
+      playBtn = el('div.btn.primary.f.hero-play', { tabindex: -1, text: '▶ استئناف من ' + AZ.fmtTime(hero.pos), onclick: function () { hero.play(hero.pos); } });
+      actions.appendChild(playBtn);
+      actions.appendChild(el('div.btn.f', { tabindex: -1, text: 'من البداية', onclick: function () { hero.play(0); } }));
+    } else {
+      playBtn = el('div.btn.primary.f.hero-play', { tabindex: -1, text: '▶ تشغيل', onclick: function () { hero.play(0); } });
+      actions.appendChild(playBtn);
+    }
+    content.appendChild(actions);
+    if (!hero.live && hero.progress) {
+      var pct = Math.round(hero.progress * 100);
+      var rem = hero.dur ? hero.dur - hero.pos : 0;
+      content.appendChild(el('div.hero-prog', null, [
+        el('div.bar', null, el('i', { style: { width: pct + '%' } })),
+        el('div.lbl', { text: 'شاهدت ' + pct + '٪' + (rem > 0 ? '  •  متبقٍ ' + AZ.fmtTime(rem) : '') })
+      ]));
+    }
+    node.appendChild(content);
+    if (s.heroBg && hero.image) setHeroBackdrop(hero.image);
+    if (hero.live) enrichLiveHero(content, hero);
+    return node;
+  }
+  function build(focusHero) {
+    heroNode = null; heroImage = ''; heroPalette = null; heroCands = []; heroIdx = 0;
+    clearTimeout(focusTimer);
+    if (heroTimer) { clearInterval(heroTimer); heroTimer = null; }
+    var scroll = clear(root).appendChild(el('div.scroll.sy', { 'data-region': 'content' }));
+    var any = false;
+    heroHost = el('div');
+    scroll.appendChild(heroHost);
+    /* Rows editor entry (Phase 3). */
+    scroll.appendChild(el('div', { style: { textAlign: 'left', margin: '0 .6rem 1rem' } },
+      el('div.btn.f', { tabindex: -1, text: '⚙ تخصيص صفوف الرئيسية', onclick: function () { AZ.ui.push(AZ.screens.homeRows()); } })));
+
+    var recent = AZ.store.recent().slice(0, 20);
+    var favs = AZ.store.favs(), favList = Object.keys(favs).map(function (k) { return favs[k]; });
+    var s = AZ.store.settings();
+    heroCands = recent.slice(0, 5).map(function (e) { return heroFromRecent(e, build); });
+    if (!heroCands.length && favList.length) heroCands = [heroFromChannel(favList[0], favList, 0)];
+    var hero = heroCands.length ? heroCands[0] : null;
+    if (hero) {
+      heroNode = renderHero(hero);
+      heroHost.appendChild(heroNode);
+      heroImage = hero.image; heroPalette = hero.palette;
+      any = true;
+      /* The Play button is the default focus when the home screen is first
+         rendered. onResume (pop) and the player's onClose deliberately pass
+         no flag, so they keep the restored focus instead of stealing it. */
+      if (focusHero) {
+        var pb = $('.hero-play', heroNode);
+        if (pb) setTimeout(function () { if (document.contains(pb)) AZ.nav.focus(pb); }, 0);
+      }
+      /* Carousel mode: rotate the hero every 10 s (stops when the screen
+         is rebuilt or left). Fixed mode keeps the first hero; focus mode
+         keeps it too and only swaps the backdrop with focus (below). */
+      if (s.heroStyle === 'carousel' && heroCands.length > 1) {
+        heroTimer = setInterval(rotateHero, 10000);
+      }
+    }
+
+    /* Focusing a poster below swaps the hero backdrop (debounced, like the
+       Apple TV app); focusing the hero itself restores its own backdrop.
+       Fixed mode keeps one hero, so the backdrop never follows focus. */
+    scroll.addEventListener('azfocus', function (e) {
+      if (!heroNode) return;
+      var t = e.target;
+      if (t.closest && t.closest('.hero')) { setHeroBackdrop(heroImage); return; }
+      if (AZ.store.settings().heroStyle === 'fixed') return;
+      clearTimeout(focusTimer);
+      focusTimer = setTimeout(function () {
+        if (!document.contains(scroll)) return;
+        var url = heroImageFor(t);
+        if (url) setHeroBackdrop(url);
+      }, 220);
+    });
+
+    var layout = homeMergedLayout([]);
+    function rowById(id, title) {
+      if (id === 'continue') {
+        var cont = recent.map(function (e) {
+          return AZ.ui.poster({ name: e.title + (e.sub ? ' — ' + e.sub : ''), poster: e.poster, progress: e.dur ? e.pos / e.dur : 0 },
+            function () { playEntry(e, false, build); });
+        });
+        return AZ.ui.row(title, cont);
+      }
+      if (id === 'favs') {
+        var favNodes = favList.map(function (ch, i) { return AZ.ui.channelTile(ch, function () { AZ.player.play({ url: ch.url, title: ch.name, sub: ch.group, live: true, list: favList, index: i }); }); });
+        return AZ.ui.row(title, favNodes);
+      }
+      return null;
+    }
+    layout.forEach(function (row) {
+      if (!row.visible || row.id === 'jf' || row.id.indexOf('group:') === 0) return;
+      var r = rowById(row.id, row.title);
+      if (r) { scroll.appendChild(r); any = true; }
+    });
+
+    /* Channel-group rows (from the layout) arrive with the channel list. */
+    var groupHolder = el('div');
+    scroll.appendChild(groupHolder);
+    var groupRows = layout.filter(function (r) { return r.visible && r.id.indexOf('group:') === 0; });
+    if (groupRows.length) {
+      AZ.channels.load().then(function (d) {
+        if (!document.contains(groupHolder)) return;
+        groupRows.forEach(function (row) {
+          var gname = row.id.slice(6);
+          var list = d.channels.filter(function (c) { return c.group === gname; }).slice(0, 30);
+          var nodes = list.map(function (ch, i) { return AZ.ui.channelTile(ch, function () { AZ.player.play({ url: ch.url, title: ch.name, sub: ch.group, live: true, list: list, index: i }); }); });
+          var r = AZ.ui.row(row.title, nodes);
+          if (r) groupHolder.appendChild(r);
+        });
+      }).catch(function () { });
+    }
+
+    if (AZ.store.jellyfin()) {
+      var holder = el('div');
+      scroll.appendChild(holder);
+      var jfRow = layout.filter(function (r) { return r.id === 'jf'; })[0];
+      var jfVisible = !jfRow || jfRow.visible;
+      function renderJfRow(items) {
+        clear(holder);
+        if (!jfVisible) return;
+        var r = AZ.ui.row('متابعة من ' + (AZ.store.jellyfin().name || 'Jellyfin'), items.map(function (it) { return jfCard(it, true); }));
+        if (r) holder.appendChild(r);
+      }
+      /* Cache-first: show the last resume list instantly, then refresh. */
+      var cached = AZ.store.jfResumeCache();
+      if (cached && cached.items && cached.items.length && Date.now() - cached.at < 6 * 3600000) {
+        try { renderJfRow(cached.items); } catch (e) { }
+      }
+      AZ.jf.resume().then(function (items) {
+        var ids = (items || []).map(function (it) { return it.Id; }).join(',');
+        var oldIds = cached && cached.items ? cached.items.map(function (it) { return it.Id; }).join(',') : '';
+        AZ.store.saveJfResumeCache({ at: Date.now(), items: items || [] });
+        if (ids !== oldIds) renderJfRow(items || []);
+        /* No local "continue" item: promote the first Jellyfin resume item to
+           hero (without stealing focus — the user may already be browsing). */
+        if (!heroNode && items && items.length) {
+          var h = heroFromJellyfin(items[0], build);
+          heroCands = [h];
+          heroNode = renderHero(h);
+          heroHost.appendChild(heroNode);
+          heroImage = h.image; heroPalette = h.palette;
+        }
+      }).catch(function () { });
+      any = true;
+    }
+
+    if (!any) {
+      scroll.appendChild(el('h1', { text: 'أهلاً بك في AZ TV' }));
+      if (!hasIptv()) scroll.appendChild(noSetup('ابدأ بإضافة اشتراك IPTV (Xtream Codes أو رابط M3U) أو سيرفر Jellyfin من الإعدادات.'));
+      else scroll.appendChild(el('div.empty', { text: 'اختر القنوات أو الأفلام من الأعلى. ما تشاهده وقنواتك المفضلة ستظهر هنا.' }));
+    }
+  }
+  return {
+    render: function (n) { root = n; build(true); },
+    onResume: function () { build(false); },
+    destroy: function () { if (heroTimer) { clearInterval(heroTimer); heroTimer = null; } clearTimeout(focusTimer); }
+  };
+};
+
+/* ---------------- EPG guide (Phase 3) ----------------
+   Now/Next per channel from Xtream get_short_epg, falling back to the
+   provider's xmltv.php. Loads in batches of 4 channels; a channel with no
+   guide simply shows "لا يوجد دليل". Search reads titles AND descriptions. */
+AZ.screens.epg = function () {
+  var root, data, loaded = {};   // channel id -> {now, next, items}
+  var searchTerm = '', currentGroup = '__all';
+  function playProg(ch, prog) {
+    var acc = accountById(ch.src);
+    if (!acc) { AZ.toast('الاشتراك الخاص بهذا البرنامج غير موجود'); return; }
+    var now = Date.now();
+    if (prog && prog.start.getTime() <= now && prog.stop.getTime() > now) {
+      AZ.player.play({ url: ch.url, title: ch.name, sub: prog.title, live: true, list: [ch], index: 0 });
+    } else if (prog && prog.stop.getTime() <= now) {
+      /* Catch-up: play the archive from the programme's start (Xtream
+         ?start= convention). Providers without an archive play live instead. */
+      AZ.toast('جارِ تشغيل البرنامج من البداية… (إن كان مزودك يحتفظ بالأرشيف)');
+      AZ.player.play({ url: AZ.epg.catchupUrl(acc, ch, prog.start), title: ch.name, sub: prog.title + ' — من البداية',
+        live: false, startAt: 0, progress: null });
+    } else if (prog) {
+      AZ.toast('يبدأ ' + prog.title + ' في ' + AZ.fmtClock(prog.start));
+    }
+  }
+  function progCard(ch, prog, isNow) {
+    var cls = 'epg-prog f' + (isNow ? '.now' : '');
+    var time = AZ.fmtClock(prog.start) + ' – ' + AZ.fmtClock(prog.stop);
+    return el('div.' + cls, { tabindex: -1, 'data-epg': 'p:' + ch.id + ':' + prog.start.getTime(), onclick: function () { playProg(ch, prog); } }, [
+      el('div.epg-time', { text: time }),
+      el('div.epg-title', { text: prog.title || 'برنامج' }),
+      prog.desc ? el('div.epg-desc', { text: prog.desc }) : null
+    ]);
+  }
+  function channelRow(ch) {
+    var row = el('div.epg-row');
+    row.appendChild(el('div.epg-ch.f', { tabindex: -1, 'data-epg': 'ch:' + ch.id, onclick: function () {
+      AZ.player.play({ url: ch.url, title: ch.name, sub: ch.group, live: true, list: [ch], index: 0 });
+    } }, [el('div.epg-ch-name', { text: ch.name }), el('div.muted', { style: { fontSize: '1.8rem' }, text: ch.group || '' })]));
+    var body = row.appendChild(el('div.epg-body'));
+    var g = loaded[ch.id];
+    if (!g) { body.appendChild(el('div.muted', { style: { fontSize: '2rem', padding: '1rem' }, text: 'جارِ تحميل الدليل…' })); return row; }
+    if (!g.items.length) { body.appendChild(el('div.muted', { style: { fontSize: '2rem', padding: '1rem' }, text: 'لا يوجد دليل لهذه القناة' })); return row; }
+    var term = searchTerm;
+    var list = g.items.filter(function (p) {
+      return !term || (p.title + ' ' + (p.desc || '')).toLowerCase().indexOf(term) >= 0;
+    });
+    if (!list.length) { body.appendChild(el('div.muted', { style: { fontSize: '2rem', padding: '1rem' }, text: 'لا توجد برامج تطابق البحث' })); return row; }
+    var now = Date.now();
+    list.slice(0, 4).forEach(function (p) {
+      body.appendChild(progCard(ch, p, p.start.getTime() <= now && p.stop.getTime() > now));
+    });
+    return row;
+  }
+  function renderList() {
+    var wrap = $('.epg-list', root);
+    if (!wrap) return;
+    /* Keep the user's focus across background batch reloads. */
+    var ae = document.activeElement;
+    var focusKey = ae && ae.getAttribute ? ae.getAttribute('data-epg') : null;
+    clear(wrap);
+    var list = currentGroup === '__all' ? data.channels : data.channels.filter(function (c) { return c.group === currentGroup; });
+    var shown = list.slice(0, 24);
+    shown.forEach(function (ch) { wrap.appendChild(channelRow(ch)); });
+    if (!shown.length) wrap.appendChild(AZ.ui.empty('لا توجد قنوات في هذه المجموعة.'));
+    if (list.length > shown.length) wrap.appendChild(el('div.muted', { style: { fontSize: '2rem', padding: '2rem' }, text: 'يُعرض أول 24 قناة من ' + list.length + ' — استخدم البحث لتضييق النتائج.' }));
+    if (focusKey) {
+      var back = wrap.querySelector('[data-epg="' + focusKey.replace(/"/g, '') + '"]');
+      if (back) AZ.nav.focus(back);
+    }
+  }
+  function loadBatch(channels, i) {
+    if (i >= channels.length || !document.contains(root)) return;
+    var batch = channels.slice(i, i + 4);
+    Promise.all(batch.map(function (ch) {
+      var acc = accountById(ch.src);
+      if (!acc) return Promise.resolve({ ch: ch, r: { now: null, next: null, items: [] } });
+      return AZ.epg.nowNext(acc, ch).then(function (r) { return { ch: ch, r: r }; })
+        .catch(function () { return { ch: ch, r: { now: null, next: null, items: [] } }; });
+    })).then(function (results) {
+      if (!document.contains(root)) return;
+      results.forEach(function (x) { loaded[x.ch.id] = x.r; });
+      renderList();
+      loadBatch(channels, i + 4);
+    });
+  }
+  function build() {
+    clear(root);
+    var scroll = root.appendChild(el('div.scroll.sy', { 'data-region': 'content' }));
+    scroll.appendChild(el('h1', { text: 'دليل البرامج' }));
+    var f = AZ.ui.field('ابحث في عناوين البرامج وأوصافها', '', { placeholder: 'اكتب كلمة…', onEnter: function (v) { searchTerm = v.trim().toLowerCase(); renderList(); } });
+    f.input.addEventListener('input', function () {
+      clearTimeout(f._t);
+      f._t = setTimeout(function () { searchTerm = f.input.value.trim().toLowerCase(); renderList(); }, 600);
+    });
+    scroll.appendChild(f.node);
+    var cats = scroll.appendChild(el('div.chips'));
+    [{ id: '__all', name: 'كل القنوات' }].concat(data.groups.map(function (g) { return { id: g, name: g }; })).forEach(function (c) {
+      var chip = el('div.chip.f' + (currentGroup === c.id ? '.on' : ''), { tabindex: -1, text: c.name, onclick: function () {
+        currentGroup = c.id; build();
+      } });
+      cats.appendChild(chip);
+    });
+    scroll.appendChild(el('div.epg-list'));
+    renderList();
+    var list = currentGroup === '__all' ? data.channels : data.channels.filter(function (c) { return c.group === currentGroup; });
+    loadBatch(list.slice(0, 24), 0);
+  }
+  return {
+    render: function (n) {
+      root = n;
+      if (!hasIptv()) { n.appendChild(noSetup('دليل البرامج يحتاج اشتراك قنوات.')); return; }
+      n.appendChild(AZ.ui.loading('جارِ تحميل القنوات…'));
+      AZ.channels.load().then(function (d) { data = d; build(); })
+        .catch(function (e) { clear(root).appendChild(AZ.ui.empty(AZ.errorText(e))); });
+    }
+  };
+};
+
+/* ---------------- Live channels ---------------- */
+AZ.screens.channels = function () {
+  var root, data, current = null, favMode = false, catTimer, dualPick = null, dualMode = false;
+  var mvMode = false, mvSel = [];   /* Phase 3 multiview: up to 4 picked channels */
+  function mvLabel() {
+    var b = $('.mv-btn', root);
+    if (b) b.textContent = mvMode ? ('✕ إلغاء العرض المتعدد' + (mvSel.length ? ' (' + mvSel.length + '/4)' : '')) : '▦ عرض متعدد';
+    var s = $('.mv-start', root);
+    if (s) s.style.display = mvMode && mvSel.length >= 2 ? '' : 'none';
+  }
+  function catList() {
+    var favs = AZ.store.favs(), n = Object.keys(favs).length;
+    var cats = [];
+    if (n) cats.push({ id: '__fav', name: '★ المفضلة', count: n });
+    cats.push({ id: '__all', name: 'كل القنوات', count: data.channels.length });
+    var counts = {};
+    data.channels.forEach(function (c) { counts[c.group] = (counts[c.group] || 0) + 1; });
+    data.groups.forEach(function (g) { if (counts[g]) cats.push({ id: g, name: g, count: counts[g] }); });
+    return cats;
+  }
+  function channelsFor(id) {
+    if (id === '__fav') { var f = AZ.store.favs(); return Object.keys(f).map(function (k) { return f[k]; }); }
+    if (id === '__all') return data.channels;
+    return data.channels.filter(function (c) { return c.group === id; });
+  }
+  function showGrid(cat) {
+    current = cat;
+    var wrap = clear($('.grid-wrap', root));
+    wrap.scrollTop = 0;
+    $all('.cat', root).forEach(function (n) { n.classList.toggle('on', n.getAttribute('data-id') === cat.id); });
+    var list = channelsFor(cat.id);
+    wrap.appendChild(el('div.grid-title', { text: cat.name + (favMode ? '  —  اضغط على قناة لإضافتها أو إزالتها من المفضلة' : '') }));
+    if (!list.length) { wrap.appendChild(AZ.ui.empty('لا توجد قنوات هنا.')); return; }
+    var grid = wrap.appendChild(el('div.grid'));
+    AZ.ui.grid(grid, list, function (ch, i) {
+      return AZ.ui.channelTile(ch, function () {
+        if (mvMode) {
+          var at = mvSel.indexOf(ch);
+          if (at >= 0) { mvSel.splice(at, 1); this.classList.remove('mv-sel'); }
+          else if (mvSel.length >= 4) { AZ.toast('العرض المتعدد حتى 4 قنوات'); return; }
+          else { mvSel.push(ch); this.classList.add('mv-sel'); }
+          mvLabel();
+          return;
+        }
+        if (dualMode) {
+          if (!dualPick) { dualPick = ch; AZ.toast('🖼 الصورة: ' + ch.name + ' — الآن اختر قناة الصوت', 5000); return; }
+          if (dualPick.id === ch.id) { AZ.toast('اختر قناة مختلفة للصوت'); return; }
+          var pic = dualPick; dualPick = null; dualMode = false;
+          var b = $('.dual-btn', root); if (b) b.textContent = '🔀 وضع القناتين';
+          AZ.player.dual(pic, ch, {});
+          return;
+        }
+        if (favMode) {
+          var on = AZ.store.toggleFav(ch);
+          AZ.toast(on ? 'أضيفت إلى المفضلة ★' : 'أزيلت من المفضلة');
+          var tile = this, star = $('.star', tile);
+          if (on && !star) tile.appendChild(el('div.star', { text: '★' })); else if (!on && star) tile.removeChild(star);
+          return;
+        }
+        AZ.player.play({ url: ch.url, title: ch.name, sub: ch.group, live: true, list: list, index: i });
+      });
+    });
+  }
+  function build() {
+    clear(root);
+    var split = root.appendChild(el('div.split'));
+    var cats = split.appendChild(el('div.cats.sy', { 'data-region': 'cats' }));
+    split.appendChild(el('div.grid-wrap.sy', { 'data-region': 'content' }));
+    cats.appendChild(el('div.cat.f', { tabindex: -1, text: favMode ? '✓ إنهاء تعديل المفضلة' : '☆ تعديل المفضلة', onclick: function () {
+      favMode = !favMode; this.textContent = favMode ? '✓ إنهاء تعديل المفضلة' : '☆ تعديل المفضلة'; if (current) showGrid(current);
+    } }));
+    cats.appendChild(el('div.cat.f.dual-btn', { tabindex: -1, text: dualMode ? '✕ إلغاء وضع القناتين' : '🔀 وضع القناتين', onclick: function () {
+      dualMode = !dualMode; dualPick = null;
+      this.textContent = dualMode ? '✕ إلغاء وضع القناتين' : '🔀 وضع القناتين';
+      if (dualMode) AZ.toast('اختر قناة الصورة أولاً، ثم قناة الصوت', 5000);
+    } }));
+    cats.appendChild(el('div.cat.f.mv-btn', { tabindex: -1, text: '▦ عرض متعدد', onclick: function () {
+      mvMode = !mvMode;
+      if (!mvMode) { mvSel = []; $all('.ch.mv-sel', root).forEach(function (n) { n.classList.remove('mv-sel'); }); }
+      if (mvMode) AZ.toast('اختر حتى 4 قنوات، ثم اضغط «ابدأ العرض المتعدد»', 5000);
+      mvLabel();
+    } }));
+    cats.appendChild(el('div.cat.f.mv-start', { tabindex: -1, text: '▶ ابدأ العرض المتعدد', onclick: function () {
+      if (mvSel.length < 2) { AZ.toast('اختر قناتين على الأقل'); return; }
+      var sel = mvSel.slice();
+      mvMode = false; mvSel = []; mvLabel();
+      AZ.player.multi(sel);
+    } }));
+    cats.appendChild(el('div.cat.f', { tabindex: -1, text: '📺 دليل البرامج', onclick: function () { AZ.ui.push(AZ.screens.epg()); } }));
+    var list = catList();
+    list.forEach(function (c) {
+      var n = el('div.cat.f', { tabindex: -1, 'data-id': c.id, onclick: function () { showGrid(c); AZ.nav.first($('.grid-wrap', root)); } },
+        [el('span.c', { text: c.count }), c.name]);
+      n.addEventListener('azfocus', function () { clearTimeout(catTimer); if (!current || current.id !== c.id) catTimer = setTimeout(function () { if (document.activeElement === n) showGrid(c); }, 420); });
+      cats.appendChild(n);
+    });
+    if (data.errors.length) cats.appendChild(el('div.muted', { style: { fontSize: '1.9rem', padding: '1rem 2rem' }, text: data.errors.join('\n') }));
+    var start = current || list[0];
+    for (var i = 0; i < list.length; i++) if (current && list[i].id === current.id) start = list[i];
+    showGrid(start);
+    mvLabel();
+    AZ.nav.remember('cats', $('.cat[data-id="' + String(start.id).replace(/"/g, '\\"') + '"]', root));
+  }
+  return {
+    render: function (n) {
+      root = n;
+      if (!hasIptv()) { n.appendChild(noSetup('لم تتم إضافة أي اشتراك قنوات بعد.')); return; }
+      n.appendChild(AZ.ui.loading('جارِ تحميل القنوات…'));
+      AZ.channels.load().then(function (d) {
+        data = d;
+        if (!d.channels.length) { clear(root).appendChild(AZ.ui.empty(d.errors.length ? d.errors.join('\n') : 'لا توجد قنوات في الاشتراك.')); return; }
+        build();
+      }).catch(function (e) { clear(root).appendChild(AZ.ui.empty(AZ.errorText(e))); });
+    },
+    onResume: function () { if (data && current && current.id === '__fav') build(); }
+  };
+};
+
+/* ---------------- Xtream movies / series ---------------- */
+AZ.screens.vod = function (kind) {
+  var root, acc, cats, current, catTimer, token = 0;
+  function showCat(cat) {
+    current = cat;
+    var my = ++token;
+    $all('.cat', root).forEach(function (n) { n.classList.toggle('on', n.getAttribute('data-id') === cat.id); });
+    var wrap = clear($('.grid-wrap', root));
+    wrap.scrollTop = 0;
+    wrap.appendChild(el('div.grid-title', { text: cat.name }));
+    wrap.appendChild(AZ.ui.loading());
+    AZ.xtream.vodItems(acc, kind, cat.id).then(function (items) {
+      if (my !== token) return;
+      wrap.removeChild(wrap.lastChild);
+      if (!items.length) { wrap.appendChild(AZ.ui.empty('لا يوجد محتوى في هذا التصنيف.')); return; }
+      var grid = wrap.appendChild(el('div.grid'));
+      AZ.ui.grid(grid, items, function (it) {
+        var p = kind === 'movie' ? AZ.store.progressFor('x:' + acc.id + ':movie:' + it.id) : null;
+        return AZ.ui.poster({ name: it.name, poster: it.poster, rating: it.rating, progress: p && p.dur ? p.pos / p.dur : 0 },
+          function () { AZ.ui.push(kind === 'movie' ? AZ.screens.xMovie(acc, it) : AZ.screens.xSeries(acc, it)); });
+      }, 48);
+    }).catch(function (e) { if (my === token) { wrap.removeChild(wrap.lastChild); wrap.appendChild(AZ.ui.empty(AZ.errorText(e))); } });
+  }
+  function build() {
+    clear(root);
+    var split = root.appendChild(el('div.split'));
+    var side = split.appendChild(el('div.cats.sy', { 'data-region': 'cats' }));
+    split.appendChild(el('div.grid-wrap.sy', { 'data-region': 'content' }));
+    var accounts = AZ.store.accounts();
+    if (accounts.length > 1) {
+      side.appendChild(el('div.cat.f', { tabindex: -1, text: '⇄ ' + (acc.name || acc.server), onclick: function () {
+        var i = accounts.map(function (a) { return a.id; }).indexOf(acc.id);
+        var next = accounts[(i + 1) % accounts.length];
+        var s = AZ.store.settings(); s.vodAccount = next.id; AZ.store.saveSettings(s);
+        load();
+      } }));
+    }
+    if (!cats.length) { $('.grid-wrap', root).appendChild(AZ.ui.empty('لا توجد تصنيفات.')); return; }
+    cats.forEach(function (c) {
+      var n = el('div.cat.f', { tabindex: -1, 'data-id': c.id, text: c.name, onclick: function () { if (!current || current.id !== c.id) showCat(c); setTimeout(function () { AZ.nav.first($('.grid-wrap', root)); }, 50); } });
+      n.addEventListener('azfocus', function () { clearTimeout(catTimer); if (!current || current.id !== c.id) catTimer = setTimeout(function () { if (document.activeElement === n) showCat(c); }, 450); });
+      side.appendChild(n);
+    });
+    showCat(cats[0]);
+  }
+  function load() {
+    var accounts = AZ.store.accounts();
+    var want = AZ.store.settings().vodAccount;
+    acc = accounts.filter(function (a) { return a.id === want; })[0] || accounts[0];
+    clear(root).appendChild(AZ.ui.loading());
+    AZ.xtream.vodCategories(acc, kind).then(function (c) { cats = c; current = null; build(); })
+      .catch(function (e) { clear(root).appendChild(AZ.ui.empty(AZ.errorText(e))); });
+  }
+  return {
+    render: function (n) {
+      root = n;
+      if (!AZ.store.accounts().length) { n.appendChild(noSetup('الأفلام والمسلسلات تحتاج اشتراك Xtream Codes. أضفه من الإعدادات.')); return; }
+      load();
+    }
+  };
+};
+
+function detailsShell(root, info) {
+  var d = root.appendChild(el('div.details'));
+  var bd = d.appendChild(el('div.backdrop'));
+  if (info.backdrop || info.poster) bd.style.backgroundImage = cssUrl(info.backdrop || info.poster);
+  var inner = d.appendChild(el('div.inner.sy', { 'data-region': 'content' }));
+  var poster = el('div.poster');
+  if (info.poster) poster.style.backgroundImage = cssUrl(info.poster);
+  var meta = el('div.det-meta', null, [el('h1', { text: info.title }), el('div.meta', { text: info.meta || '' })]);
+  var buttons = el('div.chips.btns');
+  meta.appendChild(buttons);
+  meta.appendChild(el('p.plot', { text: info.plot || '' }));
+  if (info.extra) meta.appendChild(el('p.muted', { style: { fontSize: '2rem' }, text: info.extra }));
+  inner.appendChild(el('div.det-head', null, [poster, meta]));
+  return { inner: inner, buttons: buttons, bd: bd, meta: meta, poster: poster };
+}
+
+/* ---------------- Xtream movie details ---------------- */
+AZ.screens.xMovie = function (acc, it) {
+  var root, shell, ext = it.ext, tmdb = null;
+  var key = 'x:' + acc.id + ':movie:' + it.id;
+  function buttons() {
+    clear(shell.buttons);
+    resumeButtons(AZ.store.progressFor(key), function (from) {
+      AZ.player.play({ url: AZ.xtream.streamUrl(acc, 'movie', it.id, ext || 'mp4'), title: it.name, startAt: from,
+        trakt: tmdb ? { movie: { ids: { tmdb: tmdb } } } : null, subs: AZ.subs.lookup(it.name, it.id, AZ.xtream.streamUrl(acc, 'movie', it.id, ext || 'mp4')),
+        progress: { key: key, title: it.name, sub: '', poster: it.poster, open: { t: 'x', acc: acc.id, path: 'movie', id: it.id, ext: ext } },
+        onClose: buttons });
+    }).forEach(function (b) { shell.buttons.appendChild(b); });
+  }
+  return {
+    render: function (n) {
+      root = n;
+      shell = detailsShell(n, { title: it.name, poster: it.poster, plot: it.plot, meta: [it.year, it.rating ? '★ ' + it.rating.toFixed(1) : ''].filter(Boolean).join('  •  ') });
+      buttons();
+      AZ.xtream.movieInfo(acc, it.id).then(function (info) {
+        if (info.ext) ext = info.ext;
+        if (info.tmdb) tmdb = info.tmdb;
+        if (info.backdrop) shell.bd.style.backgroundImage = cssUrl(info.backdrop);
+        $('.meta', shell.meta).textContent = [it.year || (info.released || '').slice(0, 4), info.genre, info.duration, it.rating ? '★ ' + it.rating.toFixed(1) : ''].filter(Boolean).join('  •  ');
+        if (info.plot) $('.plot', shell.meta).textContent = info.plot;
+        var extra = [info.director ? 'إخراج: ' + info.director : '', info.cast ? 'بطولة: ' + info.cast : ''].filter(Boolean).join('\n');
+        if (extra) shell.meta.appendChild(el('p.muted', { style: { fontSize: '2rem', whiteSpace: 'pre-line' }, text: extra }));
+      });
+    }
+  };
+};
+
+/* Season chips + episode list, shared by Xtream and Jellyfin series. */
+function seasonsBlock(container, seasons, loadEpisodes, playEpisode, progressKey) {
+  var chips = container.appendChild(el('div.chips'));
+  var list = container.appendChild(el('div'));
+  var token = 0;
+  function show(s, chip) {
+    $all('.chip', chips).forEach(function (c) { c.classList.toggle('on', c === chip); });
+    var my = ++token;
+    clear(list).appendChild(AZ.ui.loading());
+    loadEpisodes(s).then(function (eps) {
+      if (my !== token) return;
+      clear(list);
+      if (!eps.length) { list.appendChild(AZ.ui.empty('لا توجد حلقات.')); return; }
+      eps.forEach(function (e) {
+        var p = AZ.store.progressFor(progressKey(e));
+        var th = el('div.th');
+        if (e.image) th.style.backgroundImage = cssUrl(e.image);
+        if (p && p.dur) th.appendChild(el('div.prog', null, el('i', { style: { width: Math.round(p.pos / p.dur * 100) + '%' } })));
+        list.appendChild(el('div.ep.f', { tabindex: -1, onclick: function () { playEpisode(e, eps, p); } }, [th,
+          el('div.tx', null, [el('div.a', { text: (e.num ? e.num + '. ' : '') + e.title }), el('div.b', { text: [e.duration, e.plot].filter(Boolean).join(' — ') })])]));
+      });
+    }).catch(function (err) { if (my === token) clear(list).appendChild(AZ.ui.empty(AZ.errorText(err))); });
+  }
+  seasons.forEach(function (s, i) {
+    var chip = el('div.chip.f', { tabindex: -1, text: s.name, onclick: function () { show(s, chip); } });
+    chip.addEventListener('azfocus', function () { if (!chip.classList.contains('on')) show(s, chip); });
+    chips.appendChild(chip);
+    if (i === 0) show(s, chip);
+  });
+  return { refresh: function () { var on = $('.chip.on', chips); if (on) on.click(); } };
+}
+
+/* ---------------- Xtream series details ---------------- */
+AZ.screens.xSeries = function (acc, it) {
+  var block;
+  return {
+    render: function (n) {
+      var shell = detailsShell(n, { title: it.name, poster: it.poster, plot: it.plot, meta: [it.year, it.rating ? '★ ' + it.rating.toFixed(1) : ''].filter(Boolean).join('  •  ') });
+      var body = shell.inner.appendChild(el('div'));
+      body.appendChild(AZ.ui.loading());
+      AZ.xtream.seriesInfo(acc, it.id).then(function (r) {
+        clear(body);
+        if (r.details.backdrop) shell.bd.style.backgroundImage = cssUrl(r.details.backdrop);
+        if (r.details.plot) $('.plot', shell.meta).textContent = r.details.plot;
+        if (r.details.genre) $('.meta', shell.meta).textContent = [it.year, r.details.genre, it.rating ? '★ ' + it.rating.toFixed(1) : ''].filter(Boolean).join('  •  ');
+        if (!r.episodes.length) { body.appendChild(AZ.ui.empty('لا توجد حلقات.')); return; }
+        var seasonNums = [];
+        r.episodes.forEach(function (e) { if (seasonNums.indexOf(e.season) < 0) seasonNums.push(e.season); });
+        var key = function (e) { return 'x:' + acc.id + ':series:' + e.id; };
+        // "continue" button: the most recently watched episode of this series
+        var last = null;
+        r.episodes.forEach(function (e) { var p = AZ.store.progressFor(key(e)); if (p && (!last || p.at > last.p.at)) last = { e: e, p: p }; });
+        function play(e, from) {
+          var sub = 'م' + e.season + ' • ح' + e.num + ' — ' + e.title;
+          AZ.player.play({ url: AZ.xtream.streamUrl(acc, 'series', e.id, e.ext), title: it.name, sub: sub, startAt: from,
+            trakt: r.details.tmdb ? { show: { ids: { tmdb: r.details.tmdb } }, episode: { season: e.season, number: e.num } } : null,
+            subs: AZ.subs.lookup(it.name + ' S' + (e.season < 10 ? '0' : '') + e.season + 'E' + (e.num < 10 ? '0' : '') + e.num, e.id, AZ.xtream.streamUrl(acc, 'series', e.id, e.ext)),
+            progress: { key: key(e), title: it.name, sub: 'م' + e.season + ' ح' + e.num, poster: it.poster, open: { t: 'x', acc: acc.id, path: 'series', id: e.id, ext: e.ext } },
+            onClose: function () { block.refresh(); } });
+        }
+        if (last) shell.buttons.appendChild(el('div.btn.primary.f', { tabindex: -1, text: '▶ متابعة م' + last.e.season + ' ح' + last.e.num, onclick: function () { play(last.e, last.p.pos); } }));
+        block = seasonsBlock(body, seasonNums.map(function (s) { return { name: 'الموسم ' + s, n: s }; }),
+          function (s) { return Promise.resolve(r.episodes.filter(function (e) { return e.season === s.n; })); },
+          function (e, all, p) { play(e, p ? p.pos : 0); }, key);
+        AZ.ui.ensureFocus(n);
+      }).catch(function (e) { clear(body).appendChild(AZ.ui.empty(AZ.errorText(e))); });
+    }
+  };
+};
+
+/* ---------------- Jellyfin ---------------- */
+function jfCard(it, wide) {
+  var ud = it.UserData || {};
+  var prog = ud.PlayedPercentage ? ud.PlayedPercentage / 100 : 0;
+  var name = it.Type === 'Episode' ? (it.SeriesName || it.Name) : it.Name;
+  var imgId = it.Type === 'Episode' && wide && it.SeriesId ? it.Id : it.Id;
+  var poster = wide ? AZ.jf.image(imgId, it.Type === 'Episode' ? 'Primary' : 'Backdrop', 360) : AZ.jf.image(it.Id, 'Primary', 480);
+  if (wide && it.Type !== 'Episode' && !(it.BackdropImageTags && it.BackdropImageTags.length)) poster = AZ.jf.image(it.Id, 'Primary', 360);
+  return AZ.ui.poster({ name: name, poster: poster, rating: it.CommunityRating, progress: prog, wide: wide }, function () { AZ.ui.push(AZ.screens.jfItem(it)); });
+}
+
+AZ.screens.library = function () {
+  return {
+    render: function (n) {
+      if (!AZ.store.jellyfin()) { n.appendChild(noSetup('أضف سيرفر Jellyfin من الإعدادات لعرض مكتبتك هنا.')); return; }
+      var scroll = n.appendChild(el('div.scroll.sy', { 'data-region': 'content' }));
+      scroll.appendChild(AZ.ui.loading());
+      Promise.all([AZ.jf.views(), AZ.jf.resume().catch(function () { return []; })]).then(function (r) {
+        clear(scroll);
+        var views = r[0], resume = r[1];
+        var rr = AZ.ui.row('متابعة المشاهدة', resume.map(function (it) { return jfCard(it, true); }));
+        if (rr) scroll.appendChild(rr);
+        views.forEach(function (v) {
+          var holder = scroll.appendChild(el('div'));
+          AZ.jf.latest(v).then(function (items) {
+            var nodes = (items || []).map(function (it) { return jfCard(it, false); });
+            nodes.push(el('div.card.f', { tabindex: -1, onclick: function () { AZ.ui.push(AZ.screens.jfView(v)); } },
+              el('div.img', null, el('div.ph', { style: { background: '#2942db', color: '#f2ebdb' }, text: 'عرض الكل ←' }))));
+            holder.appendChild(AZ.ui.row(v.Name, nodes));
+          }).catch(function () { });
+        });
+        if (!views.length) scroll.appendChild(AZ.ui.empty('لا توجد مكتبات فيديو على السيرفر.'));
+      }).catch(function (e) { clear(scroll).appendChild(AZ.ui.empty(AZ.errorText(e))); });
+    }
+  };
+};
+
+AZ.screens.jfView = function (view) {
+  return {
+    render: function (n) {
+      var wrap = n.appendChild(el('div.scroll.sy', { 'data-region': 'content' }));
+      wrap.appendChild(el('h1', { text: view.Name }));
+      var grid = wrap.appendChild(el('div.grid'));
+      var start = 0, total = Infinity, busy = false;
+      function more() {
+        if (busy || start >= total) return;
+        busy = true;
+        AZ.jf.items(view, start, 120).then(function (r) {
+          total = r.TotalRecordCount || 0;
+          (r.Items || []).forEach(function (it) { var c = jfCard(it, false); c.setAttribute('data-i', start++); grid.appendChild(c); });
+          busy = false;
+          if (!total) wrap.appendChild(AZ.ui.empty('هذه المكتبة فارغة.'));
+        }).catch(function (e) { busy = false; wrap.appendChild(AZ.ui.empty(AZ.errorText(e))); });
+      }
+      grid.addEventListener('azfocus', function (e) { if (Number(e.target.getAttribute('data-i')) > start - 20) more(); });
+      more();
+    }
+  };
+};
+
+AZ.screens.jfItem = function (base) {
+  var shell, block, item, seriesIds = null;
+  function ids(p) {
+    var o = {}; p = p || {};
+    if (p.Imdb) o.imdb = p.Imdb;
+    if (p.Tmdb) o.tmdb = parseInt(p.Tmdb, 10);
+    return o.imdb || o.tmdb ? o : null;
+  }
+  function traktFor(it) {
+    if (it.Type === 'Episode') {
+      var s = ids(seriesIds);
+      return s && it.ParentIndexNumber && it.IndexNumber ? { show: { ids: s }, episode: { season: it.ParentIndexNumber, number: it.IndexNumber } } : null;
+    }
+    var m = ids(it.ProviderIds);
+    return m ? { movie: { ids: m } } : null;
+  }
+  function playItem(it, from, title, sub) {
+    var src = it.MediaSources && it.MediaSources[0] ? it.MediaSources[0].Id : null;
+    var key = 'jf:' + it.Id;
+    AZ.player.play({ url: AZ.jf.streamUrl(it.Id, src), title: title, sub: sub, startAt: from, jfId: it.Id, trakt: traktFor(it),
+      subs: AZ.subs ? AZ.subs.forJellyfin(it) : null,
+      progress: { key: key, title: title, sub: sub, poster: AZ.jf.image(base.Type === 'Episode' ? (base.SeriesId || base.Id) : base.Id, 'Primary', 480), open: { t: 'jf', id: it.Id, source: src } },
+      onClose: function () { if (block) block.refresh(); else movieButtons(); } });
+  }
+  function startPos(it) {
+    var local = AZ.store.progressFor('jf:' + it.Id);
+    var ticks = it.UserData && it.UserData.PlaybackPositionTicks ? it.UserData.PlaybackPositionTicks / 1e7 : 0;
+    return Math.max(local ? local.pos : 0, ticks);
+  }
+  function movieButtons() {
+    clear(shell.buttons);
+    var pos = startPos(item);
+    resumeButtons(pos > 30 ? { pos: pos } : null, function (from) {
+      var sub = item.Type === 'Episode' ? (item.SeriesName ? 'م' + (item.ParentIndexNumber || '') + ' ح' + (item.IndexNumber || '') + ' — ' + item.Name : '') : '';
+      playItem(item, from, item.Type === 'Episode' ? (item.SeriesName || item.Name) : item.Name, sub);
+    }).forEach(function (b) { shell.buttons.appendChild(b); });
+  }
+  return {
+    render: function (n) {
+      shell = detailsShell(n, { title: base.Type === 'Episode' ? (base.SeriesName || base.Name) : base.Name, poster: AZ.jf.image(base.Id, 'Primary', 600),
+        backdrop: AZ.jf.image(base.Type === 'Episode' && base.SeriesId ? base.SeriesId : base.Id, 'Backdrop', 1080), plot: base.Overview || '' });
+      AZ.jf.item(base.Id).then(function (it) {
+        item = it;
+        if (it.Type === 'Series') seriesIds = it.ProviderIds;
+        else if (it.Type === 'Episode' && it.SeriesId) AZ.jf.item(it.SeriesId).then(function (sr) { seriesIds = sr.ProviderIds; }).catch(function () { });
+        var meta = [it.ProductionYear, (it.Genres || []).slice(0, 3).join('، '), it.RunTimeTicks ? Math.round(it.RunTimeTicks / 6e8) + ' دقيقة' : '', it.CommunityRating ? '★ ' + Number(it.CommunityRating).toFixed(1) : ''];
+        $('.meta', shell.meta).textContent = meta.filter(Boolean).join('  •  ');
+        if (it.Overview) $('.plot', shell.meta).textContent = it.Overview;
+        if (it.Type !== 'Series') { movieButtons(); AZ.nav.first(shell.buttons); return; }
+        var body = shell.inner.appendChild(el('div'));
+        AZ.jf.seasons(it.Id).then(function (seasons) {
+          if (!seasons.length) { body.appendChild(AZ.ui.empty('لا توجد مواسم.')); return; }
+          block = seasonsBlock(body, seasons.map(function (s) { return { name: s.Name, id: s.Id }; }),
+            function (s) {
+              return AZ.jf.episodes(it.Id, s.id).then(function (eps) {
+                return eps.map(function (e) {
+                  return { id: e.Id, raw: e, num: e.IndexNumber || 0, title: e.Name, plot: e.Overview || '', image: AZ.jf.image(e.Id, 'Primary', 270),
+                    duration: e.RunTimeTicks ? Math.round(e.RunTimeTicks / 6e8) + ' د' : '' };
+                });
+              });
+            },
+            function (e) {
+              AZ.jf.item(e.id).then(function (full) {
+                playItem(full, startPos(full), it.Name, 'م' + (full.ParentIndexNumber || '') + ' ح' + (full.IndexNumber || '') + ' — ' + full.Name);
+              }).catch(function (err) { AZ.toast(AZ.errorText(err)); });
+            },
+            function (e) { return 'jf:' + e.id; });
+          setTimeout(function () { AZ.nav.first(body); }, 50);
+        });
+      }).catch(function (e) { shell.inner.appendChild(AZ.ui.empty(AZ.errorText(e))); });
+    }
+  };
+};
+
+/* ---------------- Search ---------------- */
+AZ.screens.search = function () {
+  var vodCache = {};
+  function allVod(acc, kind) {
+    var k = acc.id + kind;
+    if (!vodCache[k]) vodCache[k] = AZ.xtream.vodItems(acc, kind, null).catch(function () { return []; });
+    return vodCache[k];
+  }
+  return {
+    render: function (n) {
+      var scroll = n.appendChild(el('div.scroll.sy', { 'data-region': 'content' }));
+      var results = el('div');
+      var timer, token = 0;
+      function run(term) {
+        term = term.trim().toLowerCase();
+        var my = ++token;
+        clear(results);
+        if (term.length < 2) return;
+        results.appendChild(AZ.ui.loading('جارِ البحث…'));
+        var jobs = [];
+        if (hasIptv()) jobs.push(AZ.channels.load().then(function (d) {
+          var hits = d.channels.filter(function (c) { return c.name.toLowerCase().indexOf(term) >= 0; }).slice(0, 40);
+          return AZ.ui.row('قنوات', hits.map(function (ch, i) { return AZ.ui.channelTile(ch, function () { AZ.player.play({ url: ch.url, title: ch.name, sub: ch.group, live: true, list: hits, index: i }); }); }));
+        }).catch(function () { return null; }));
+        AZ.store.accounts().forEach(function (acc) {
+          ['movie', 'series'].forEach(function (kind) {
+            jobs.push(allVod(acc, kind).then(function (items) {
+              var hits = items.filter(function (it) { return it.name.toLowerCase().indexOf(term) >= 0; }).slice(0, 40);
+              return AZ.ui.row((kind === 'movie' ? 'أفلام' : 'مسلسلات') + (AZ.store.accounts().length > 1 ? ' — ' + (acc.name || acc.server) : ''),
+                hits.map(function (it) { return AZ.ui.poster({ name: it.name, poster: it.poster, rating: it.rating }, function () { AZ.ui.push(kind === 'movie' ? AZ.screens.xMovie(acc, it) : AZ.screens.xSeries(acc, it)); }); }));
+            }));
+          });
+        });
+        if (AZ.store.jellyfin()) jobs.push(AZ.jf.search(term).then(function (items) {
+          return AZ.ui.row(AZ.store.jellyfin().name || 'Jellyfin', items.map(function (it) { return jfCard(it, false); }));
+        }).catch(function () { return null; }));
+        Promise.all(jobs).then(function (rows) {
+          if (my !== token) return;
+          clear(results);
+          rows.filter(Boolean).forEach(function (r) { results.appendChild(r); });
+          if (!results.firstChild) results.appendChild(AZ.ui.empty('لا توجد نتائج لـ «' + term + '».'));
+        });
+      }
+      var f = AZ.ui.field('ابحث عن قناة أو فيلم أو مسلسل', '', { placeholder: 'اكتب اسماً…', onEnter: function (v) { clearTimeout(timer); run(v); } });
+      f.input.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(function () { run(f.input.value); }, 800); });
+      scroll.appendChild(f.node);
+      scroll.appendChild(results);
+      if (!hasIptv() && !AZ.store.jellyfin()) results.appendChild(noSetup('أضف اشتراكاً أولاً حتى تبحث فيه.'));
+    }
+  };
+};
+
+/* ---------------- Settings ---------------- */
+AZ.screens.settings = function () {
+  var root;
+  function section(title, kids) { return el('div.box', null, [el('h2', { style: { marginTop: 0 }, text: title })].concat(kids)); }
+  function line(text, sub, onclick) {
+    return el('div.item-line.f', { tabindex: -1, onclick: onclick }, [el('div.grow', null, [el('div', { text: text }), sub ? el('div.muted', { style: { fontSize: '1.9rem' }, text: sub }) : null])]);
+  }
+  function changed() { AZ.channels.reset(); AZ.main.refreshTabs(); build(); }
+
+  function addAccount() {
+    AZ.ui.modal(function (box, close) {
+      box.appendChild(el('h2', { text: 'إضافة اشتراك Xtream Codes' }));
+      var name = AZ.ui.field('اسم الاشتراك (اختياري)', '');
+      var server = AZ.ui.field('رابط السيرفر، مثل http://example.com:8080', '', { ltr: true });
+      var user = AZ.ui.field('اسم المستخدم', '', { ltr: true });
+      var pass = AZ.ui.field('كلمة المرور', '', { ltr: true, password: true });
+      var status = el('div.muted', { style: { margin: '1rem 0 2rem', whiteSpace: 'pre-line' } });
+      [name, server, user, pass].forEach(function (f) { box.appendChild(f.node); });
+      box.appendChild(status);
+      box.appendChild(el('div', null, [
+        el('div.btn.primary.f', { tabindex: -1, text: 'تحقق وحفظ', onclick: function () {
+          var s = AZ.xtream.normalize(server.input.value);
+          if (!s) { status.textContent = 'رابط السيرفر غير صحيح. مثال: http://example.com:8080'; return; }
+          var acc = { id: 'x' + AZ.uid(), name: name.input.value.trim(), server: s, user: user.input.value.trim(), pass: pass.input.value };
+          status.textContent = 'جارِ التحقق…';
+          AZ.xtream.login(acc).then(function (info) {
+            if (!acc.name) acc.name = s.replace(/^https?:\/\//, '');
+            var list = AZ.store.accounts(); list.push(acc); AZ.store.saveAccounts(list);
+            AZ.toast('تمت إضافة الاشتراك' + (info.expires ? ' — ينتهي ' + info.expires.toLocaleDateString('ar') : ''), 4000);
+            close(); changed();
+          }).catch(function (e) { status.textContent = AZ.errorText(e); });
+        } }),
+        el('div.btn.f', { tabindex: -1, text: 'إلغاء', onclick: close })
+      ]));
+    });
+  }
+
+  function addPlaylist() {
+    AZ.ui.modal(function (box, close) {
+      box.appendChild(el('h2', { text: 'إضافة قائمة M3U' }));
+      var name = AZ.ui.field('اسم القائمة', '');
+      var url = AZ.ui.field('رابط M3U', '', { ltr: true });
+      var status = el('div.muted', { style: { margin: '1rem 0 2rem' } });
+      box.appendChild(name.node); box.appendChild(url.node); box.appendChild(status);
+      box.appendChild(el('div', null, [
+        el('div.btn.primary.f', { tabindex: -1, text: 'تحقق وحفظ', onclick: function () {
+          var u = url.input.value.trim();
+          if (!/^https?:\/\//i.test(u)) { status.textContent = 'الرابط يجب أن يبدأ بـ http:// أو https://'; return; }
+          var pl = { id: 'p' + AZ.uid(), name: name.input.value.trim() || 'قائمة', url: u };
+          status.textContent = 'جارِ تحميل القائمة…';
+          AZ.m3u.load(pl).then(function (r) {
+            if (!r.channels.length) { status.textContent = 'القائمة لا تحتوي على قنوات.'; return; }
+            var list = AZ.store.playlists(); list.push(pl); AZ.store.savePlaylists(list);
+            AZ.toast('تمت إضافة ' + r.channels.length + ' قناة'); close(); changed();
+          }).catch(function (e) { status.textContent = AZ.errorText(e); });
+        } }),
+        el('div.btn.f', { tabindex: -1, text: 'إلغاء', onclick: close })
+      ]));
+    });
+  }
+
+  function addJellyfin() {
+    AZ.ui.modal(function (box, close) {
+      box.appendChild(el('h2', { text: 'تسجيل الدخول إلى Jellyfin' }));
+      var server = AZ.ui.field('عنوان السيرفر، مثل 192.168.1.10:8096', '', { ltr: true });
+      var user = AZ.ui.field('اسم المستخدم', '', { ltr: true });
+      var pass = AZ.ui.field('كلمة المرور', '', { ltr: true, password: true });
+      var status = el('div.muted', { style: { margin: '1rem 0 2rem' } });
+      [server, user, pass].forEach(function (f) { box.appendChild(f.node); });
+      box.appendChild(status);
+      box.appendChild(el('div', null, [
+        el('div.btn.primary.f', { tabindex: -1, text: 'دخول', onclick: function () {
+          var s = AZ.jf.normalize(server.input.value);
+          if (!s) { status.textContent = 'أدخل عنوان السيرفر.'; return; }
+          status.textContent = 'جارِ الدخول…';
+          AZ.jf.login(s, user.input.value.trim(), pass.input.value).then(function (j) {
+            AZ.store.saveJellyfin(j); AZ.toast('تم الاتصال بـ ' + j.name); close(); changed();
+          }).catch(function (e) { status.textContent = AZ.errorText(e); });
+        } }),
+        el('div.btn.f', { tabindex: -1, text: 'إلغاء', onclick: close })
+      ]));
+    });
+  }
+
+  function build() {
+    // keep focus on the same spot after the page redraws
+    var focusIdx = $all('.f', root).indexOf(document.activeElement);
+    if (focusIdx >= 0) setTimeout(function () { var all = $all('.f', root); AZ.nav.focus(all[Math.min(focusIdx, all.length - 1)]); }, 0);
+    clear(root);
+    var scroll = root.appendChild(el('div.scroll.sy', { 'data-region': 'content' }));
+    var accs = AZ.store.accounts();
+    scroll.appendChild(section('اشتراكات IPTV (Xtream Codes)', accs.map(function (a) {
+      return line(a.name || a.server, a.server + '  •  ' + a.user + '  —  اضغط للحذف', function () {
+        AZ.ui.confirm('حذف الاشتراك «' + (a.name || a.server) + '»؟', 'حذف', function () {
+          AZ.store.saveAccounts(AZ.store.accounts().filter(function (x) { return x.id !== a.id; })); changed();
+        });
+      });
+    }).concat([el('div.btn.primary.f', { tabindex: -1, text: '+ إضافة اشتراك', onclick: addAccount })])));
+
+    var pls = AZ.store.playlists();
+    scroll.appendChild(section('قوائم M3U', pls.map(function (p) {
+      return line(p.name, p.url.slice(0, 80) + '  —  اضغط للحذف', function () {
+        AZ.ui.confirm('حذف القائمة «' + p.name + '»؟', 'حذف', function () {
+          AZ.store.savePlaylists(AZ.store.playlists().filter(function (x) { return x.id !== p.id; })); changed();
+        });
+      });
+    }).concat([el('div.btn.f', { tabindex: -1, text: '+ إضافة قائمة M3U', onclick: addPlaylist })])));
+
+    var jf = AZ.store.jellyfin();
+    scroll.appendChild(section('سيرفر Jellyfin', jf ? [
+      line(jf.name + ' — ' + jf.user, jf.server + '  —  اضغط لتسجيل الخروج', function () {
+        AZ.ui.confirm('تسجيل الخروج من ' + jf.name + '؟', 'خروج', function () { AZ.store.saveJellyfin(null); changed(); });
+      })] : [el('div.btn.f', { tabindex: -1, text: '+ إضافة سيرفر Jellyfin', onclick: addJellyfin })]));
+
+    var s = AZ.store.settings();
+    var opts = [
+      line('صيغة البث المباشر: ' + (s.liveFormat === 'm3u8' ? 'HLS (m3u8)' : 'MPEG-TS (ts)'), 'جرّب الصيغة الأخرى إذا لم تعمل القنوات', function () {
+        s.liveFormat = s.liveFormat === 'm3u8' ? 'ts' : 'm3u8'; AZ.store.saveSettings(s); AZ.channels.reset(); build();
+      })
+    ];
+    if (AZ.platform === 'android') opts.push(line('المشغل: ' + (s.player === 'external' ? 'مشغل خارجي (VLC / MX Player)' : 'المشغل المدمج'), 'اضغط للتبديل', function () {
+      s.player = s.player === 'external' ? 'internal' : 'external'; AZ.store.saveSettings(s); build();
+    }));
+    opts.push(line('الترجمة العربية: ' + (s.subs === 'off' ? 'مطفأة' : 'تعمل تلقائياً'), 'تبحث في Jellyfin ومجلد الترجمات وبجانب ملف الفيديو', function () {
+      s.subs = s.subs === 'off' ? 'on' : 'off'; AZ.store.saveSettings(s); build();
+    }));
+    var folder = AZ.ui.field('مجلد الترجمات على سيرفرك (اختياري)، مثل http://192.168.1.10/subs', s.subFolder || '', { ltr: true });
+    folder.input.addEventListener('change', function () { s.subFolder = folder.input.value.trim(); AZ.store.saveSettings(s); AZ.toast('تم حفظ مجلد الترجمات'); });
+    folder.input.addEventListener('blur', function () { if ((s.subFolder || '') !== folder.input.value.trim()) { s.subFolder = folder.input.value.trim(); AZ.store.saveSettings(s); } });
+    opts.push(folder.node);
+    opts.push(line('مسح سجل المشاهدة', 'يحذف قائمة «متابعة المشاهدة» من هذه الشاشة', function () {
+      AZ.ui.confirm('مسح سجل المشاهدة؟', 'مسح', function () { AZ.store.set('progress', {}); AZ.toast('تم المسح'); });
+    }));
+    scroll.appendChild(section('التشغيل', opts));
+    var dims = [35, 55, 75];
+    var dimLabel = { 35: 'خفيفة', 55: 'متوسطة', 75: 'قوية' };
+    var appearance = [
+      line('الخلفية السينمائية: ' + (s.heroBg ? 'مفعّلة' : 'مطفأة'), 'صورة كبيرة خلف عنوان الرئيسية — إيقافها يترك تدرجاً داكناً ثابتاً', function () {
+        s.heroBg = !s.heroBg; AZ.store.saveSettings(s); build();
+      }),
+      line('شدة التعتيم: ' + (dimLabel[s.heroDim] || 'متوسطة'), 'كلما زاد التعتيم كان النص العربي أوضح على الصورة', function () {
+        var i = dims.indexOf(s.heroDim);
+        s.heroDim = dims[(i + 1) % dims.length]; AZ.store.saveSettings(s); build();
+      }),
+      line('وصف Hero: ' + (s.heroDesc ? 'يظهر' : 'مخفي'), 'سطرا الوصف تحت العنوان في الرئيسية', function () {
+        s.heroDesc = !s.heroDesc; AZ.store.saveSettings(s); build();
+      })
+    ];
+    /* Phase 3 — radical redesign: themes, hero style, motion, ambient. */
+    var themeNames = { az: 'الأحمر (الافتراضي)', calm: 'هادئ', gold: 'ذهبي', emerald: 'زمردي' };
+    var themeOrder = ['az', 'calm', 'gold', 'emerald'];
+    appearance.push(line('الثيم: ' + (themeNames[s.theme] || themeNames.az), 'ألوان التطبيق كاملة — الأحمر هوية AZ TV الأصلية', function () {
+      var i = themeOrder.indexOf(s.theme);
+      s.theme = themeOrder[(i + 1) % themeOrder.length];
+      AZ.store.saveSettings(s); AZ.applyTheme(); build();
+    }));
+    var heroStyles = { focus: 'يتبع التركيز', fixed: 'ثابت', carousel: 'دوّار' };
+    var heroStyleOrder = ['focus', 'fixed', 'carousel'];
+    appearance.push(line('نمط Hero: ' + (heroStyles[s.heroStyle] || heroStyles.focus), 'يتبع التركيز: الخلفية تتبدل مع البطاقة • ثابت: عنوان واحد • دوّار: يتبدل كل 10 ثوانٍ', function () {
+      var i = heroStyleOrder.indexOf(s.heroStyle);
+      s.heroStyle = heroStyleOrder[(i + 1) % heroStyleOrder.length];
+      AZ.store.saveSettings(s); build();
+    }));
+    appearance.push(line('حركة الخلفية: ' + (s.heroMotion ? 'مفعّلة' : 'مطفأة'), 'تقريب بطيء (Ken Burns) على صورة Hero — أطفئها إن أزعجتك الحركة', function () {
+      s.heroMotion = !s.heroMotion; AZ.store.saveSettings(s); build();
+    }));
+    appearance.push(line('الوضع المحيطي: ' + (s.ambient ? 'مفعّل' : 'مطفأ'), 'بعد 90 ثانية بلا استخدام، يعرض التلفزيون شرائح هادئة من بوستراتك مع الساعة — أي زر يوقفه', function () {
+      s.ambient = !s.ambient; AZ.store.saveSettings(s); build();
+    }));
+    appearance.push(line('تخطي المقدمة: ' + (s.skipIntro ? 'مفعّل' : 'مطفأ'), 'أثناء المشاهدة: الزر الأخضر يتخطى المقدمة، والأصفر يتخطى النهاية', function () {
+      s.skipIntro = !s.skipIntro; AZ.store.saveSettings(s); build();
+    }));
+    scroll.appendChild(section('المظهر والخلفية', appearance));
+    /* Phase 3 — share setup as a code (Strand-style Share Setup, text-based:
+       no QR library is bundled, so the code is shown as text to type on the
+       other device). The code contains your server passwords — never share it. */
+    function exportCode() {
+      var data = { accounts: AZ.store.accounts(), playlists: AZ.store.playlists(), jellyfin: AZ.store.jellyfin(), settings: AZ.store.settings() };
+      try { return btoa(unescape(encodeURIComponent(JSON.stringify(data)))); } catch (e) { return ''; }
+    }
+    function importCode(code) {
+      var data = JSON.parse(decodeURIComponent(escape(atob(String(code || '').trim()))));
+      if (data.accounts) AZ.store.saveAccounts(data.accounts);
+      if (data.playlists) AZ.store.savePlaylists(data.playlists);
+      if (data.jellyfin !== undefined) AZ.store.saveJellyfin(data.jellyfin);
+      if (data.settings) AZ.store.saveSettings(data.settings);
+    }
+    scroll.appendChild(section('مشاركة الإعداد', [
+      line('تصدير الإعداد برمز', 'ينسخ حساباتك وقوائمك وإعداداتك في رمز واحد تكتبه على جهاز آخر', function () {
+        var code = exportCode();
+        AZ.ui.modal(function (box, close) {
+          box.appendChild(el('h2', { text: 'رمز الإعداد' }));
+          box.appendChild(el('p.muted', { style: { fontSize: '1.9rem', color: '#e6332a' }, text: '⚠ الرمز فيه كلمات مرور سيرفراتك — لا ترسله لأحد، واستخدمه على أجهزتك فقط.' }));
+          box.appendChild(el('pre', { dir: 'ltr', style: { whiteSpace: 'pre-wrap', wordBreak: 'break-all', fontSize: '1.7rem', lineHeight: 1.4, background: 'rgba(0,0,0,.4)', padding: '1.6rem', borderRadius: '1rem', maxHeight: '40rem', overflow: 'hidden' }, text: code }));
+          box.appendChild(el('div.btn.f', { tabindex: -1, text: 'إغلاق', onclick: close }));
+        });
+      }),
+      line('استيراد إعداد برمز', 'الصق رمزاً صدّرته من جهاز آخر ليُنسخ إعداده إلى هنا', function () {
+        AZ.ui.modal(function (box, close) {
+          box.appendChild(el('h2', { text: 'استيراد الإعداد' }));
+          var f = AZ.ui.field('الصق الرمز هنا', '', { ltr: true });
+          box.appendChild(f.node);
+          var status = el('div.muted', { style: { margin: '1rem 0' } });
+          box.appendChild(status);
+          box.appendChild(el('div', null, [
+            el('div.btn.primary.f', { tabindex: -1, text: 'استيراد', onclick: function () {
+              try {
+                importCode(f.input.value);
+                AZ.applyTheme(); close(); changed();
+                AZ.toast('تم استيراد الإعداد');
+              } catch (e) { status.textContent = 'الرمز غير صحيح.'; }
+            } }),
+            el('div.btn.f', { tabindex: -1, text: 'إلغاء', onclick: close })
+          ]));
+        });
+      })
+    ]));
+    scroll.appendChild(section('دليل البرامج', [
+      line('فتح دليل البرامج', 'الآن والتالي لكل قناة، مع بحث في العناوين والأوصاف', function () { AZ.ui.push(AZ.screens.epg()); })
+    ]));
+    scroll.appendChild(section('Trakt', AZ.trakt.settingsBox(build)));
+    var about = [el('p.muted', { style: { margin: 0, fontSize: '2.1rem' },
+      text: 'AZ TV ' + AZ.version + ' — مشغل فقط، لا يحتوي على أي قنوات أو محتوى. حساباتك تُحفظ على هذه الشاشة فقط ولا تُرسل لأي جهة.' })];
+    var problems = AZ.store.get('problems', '');
+    if (problems) {
+      about.push(el('pre', { dir: 'ltr', style: { whiteSpace: 'pre-wrap', fontSize: '1.5rem', lineHeight: 1.35, margin: '1.6rem 0 0', maxHeight: '36rem', overflow: 'hidden',
+        background: 'rgba(0,0,0,.35)', padding: '1.2rem 1.6rem', borderRadius: '1rem', textAlign: 'left' }, text: problems.slice(-1800) }));
+      about.push(line('مسح سجل الأعطال', 'صوّر النص أعلاه وأرسله للمطوّر إذا تكرر الإغلاق المفاجئ', function () { AZ.store.set('problems', ''); build(); AZ.toast('تم مسح السجل'); }));
+    }
+    scroll.appendChild(section('حول التطبيق', about));
+  }
+  return { render: function (n) { root = n; build(); } };
+};

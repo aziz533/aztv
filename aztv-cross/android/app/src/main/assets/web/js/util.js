@@ -1,0 +1,122 @@
+/* Small helpers shared by every file. Written as ES2015 without async/await so it runs on older LG (webOS 4+) browsers. */
+var AZ = window.AZ || {};
+window.AZ = AZ;
+
+AZ.platform = (function () {
+  if (window.AZNative) return 'android';
+  if (window.PalmSystem || /Web0S|webOS/i.test(navigator.userAgent)) return 'webos';
+  return 'web';
+})();
+
+/* When the UI is opened from the local dev server, cross-site requests go through its /proxy. */
+AZ.devProxy = /^https?:$/.test(location.protocol) && location.port === '8765';
+
+function $(sel, root) { return (root || document).querySelector(sel); }
+function $all(sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+
+/* el('div.card.f', {tabindex: 0, onclick: fn}, [children or text]) */
+function el(spec, attrs, kids) {
+  var parts = spec.split('.');
+  var node = document.createElement(parts[0] || 'div');
+  if (parts.length > 1) node.className = parts.slice(1).join(' ');
+  if (attrs) {
+    Object.keys(attrs).forEach(function (k) {
+      var v = attrs[k];
+      if (v === undefined || v === null || v === false) return;
+      if (k.indexOf('on') === 0 && typeof v === 'function') node.addEventListener(k.slice(2), v);
+      else if (k === 'style' && typeof v === 'object') Object.keys(v).forEach(function (s) { node.style[s] = v[s]; });
+      else if (k === 'text') node.textContent = v;
+      else if (k === 'html') node.innerHTML = v;
+      else node.setAttribute(k, v === true ? '' : v);
+    });
+  }
+  if (kids !== undefined && kids !== null) {
+    (Array.isArray(kids) ? kids : [kids]).forEach(function (c) {
+      if (c === null || c === undefined || c === false) return;
+      node.appendChild(typeof c === 'string' || typeof c === 'number' ? document.createTextNode(String(c)) : c);
+    });
+  }
+  return node;
+}
+
+function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); return node; }
+
+function cssUrl(u) { return u ? 'url("' + String(u).replace(/"/g, '%22') + '")' : ''; }
+
+/* HTTP: returns a Promise of the response text. opts: {method, body, headers, timeout} */
+AZ.http = function (url, opts) {
+  opts = opts || {};
+  return new Promise(function (resolve, reject) {
+    var target = AZ.devProxy && /^https?:\/\//i.test(url) ? '/proxy?u=' + encodeURIComponent(url) : url;
+    var xhr = new XMLHttpRequest();
+    xhr.open(opts.method || 'GET', target, true);
+    xhr.timeout = opts.timeout || 30000;
+    var h = opts.headers || {};
+    Object.keys(h).forEach(function (k) {
+      if (AZ.devProxy) xhr.setRequestHeader('X-Fwd-' + k, h[k]); else xhr.setRequestHeader(k, h[k]);
+    });
+    xhr.onload = function () {
+      if (xhr.status >= 200 && xhr.status < 300) resolve(xhr.responseText);
+      else { var e = new Error('HTTP ' + xhr.status); e.status = xhr.status; e.body = xhr.responseText; reject(e); }
+    };
+    xhr.onerror = function () { var e = new Error('network'); e.status = 0; reject(e); };
+    xhr.ontimeout = function () { var e = new Error('timeout'); e.status = 0; reject(e); };
+    xhr.send(opts.body || null);
+  });
+};
+
+AZ.json = function (url, opts) {
+  return AZ.http(url, opts).then(function (t) {
+    try { return JSON.parse(t); } catch (e) { var err = new Error('notjson'); err.body = t; throw err; }
+  });
+};
+
+/* Stable colour per name (same palette as the Apple TV app). */
+AZ.palettes = [['#e6332a', '#f2ebdb'], ['#2942db', '#f2ebdb'], ['#f5c21a', '#0f0f12'], ['#f2ebdb', '#e6332a']];
+AZ.paletteFor = function (key) {
+  var sum = 0, s = String(key || '');
+  for (var i = 0; i < s.length; i++) sum = (sum * 31 + s.charCodeAt(i)) & 0x7fffffff;
+  return AZ.palettes[sum % AZ.palettes.length];
+};
+
+AZ.initials = function (name) {
+  var clean = String(name || '').replace(/[\[\(\|].*$/, '').replace(/^[A-Z]{2,3}\s*[:|\-]\s*/, '').trim();
+  return clean.slice(0, 2) || '?';
+};
+
+AZ.fmtTime = function (s) {
+  s = Math.max(0, Math.floor(s || 0));
+  var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
+  function two(n) { return n < 10 ? '0' + n : '' + n; }
+  return (h ? h + ':' + two(m) : m) + ':' + two(x);
+};
+
+AZ.fmtClock = function (d) {
+  d = d instanceof Date ? d : new Date(d);
+  if (isNaN(d.getTime())) return '';
+  var h = d.getHours(), m = d.getMinutes();
+  return (h % 12 || 12) + ':' + (m < 10 ? '0' + m : m) + (h < 12 ? ' ص' : ' م');
+};
+
+AZ.toast = (function () {
+  var timer;
+  return function (text, ms) {
+    var t = $('#toast');
+    t.textContent = text;
+    t.classList.remove('hidden');
+    clearTimeout(timer);
+    timer = setTimeout(function () { t.classList.add('hidden'); }, ms || 2600);
+  };
+})();
+
+AZ.uid = function () { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); };
+
+AZ.errorText = function (e) {
+  if (!e) return 'حدث خطأ غير معروف.';
+  if (e.userText) return e.userText;
+  if (e.status === 401 || e.status === 403) return 'اسم المستخدم أو كلمة المرور غير صحيحة.';
+  if (e.status === 0 || e.message === 'network') return 'تعذر الاتصال بالسيرفر. تأكد من الرابط والإنترنت.';
+  if (e.message === 'timeout') return 'السيرفر لم يرد في الوقت المحدد.';
+  if (e.message === 'notjson') return 'السيرفر رد بصيغة غير متوقعة. تأكد من الرابط والمنفذ.';
+  return 'خطأ: ' + (e.message || e);
+};
