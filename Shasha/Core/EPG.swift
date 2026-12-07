@@ -1,5 +1,95 @@
 import Foundation
 
+/// Where a guide comes from (Phase 4): Xtream's short EPG, or the
+/// XMLTV file a plain M3U playlist points to (`x-tvg-url`). The views
+/// only ever see this enum, so Now/Next, the guide grid and the search
+/// behave the same for both — only the data source and the catch-up
+/// rule differ. A playlist with neither is not a source at all: the
+/// guide UI stays hidden for it, exactly as before.
+enum EPGSource {
+    case xtream(XtreamAccount)
+    case xmltv(playlistId: UUID, url: URL)
+
+    /// Xtream's short EPG covers today only; an XMLTV file usually
+    /// covers several days, so "tomorrow" is a real day there.
+    var coversOnlyToday: Bool {
+        if case .xtream = self { return true }
+        return false
+    }
+
+    /// Programmes for one channel.
+    func programs(channel: Channel) async -> [EPGProgram] {
+        switch self {
+        case .xtream(let account):
+            return await EPGService.shared.programs(account: account, channel: channel)
+        case .xmltv(_, let url):
+            return await XMLTVService.shared.programs(url: url, channel: channel)
+        }
+    }
+
+    /// The programme on now, plus the next one, for a channel.
+    func nowNext(channel: Channel) async -> (now: EPGProgram?, next: EPGProgram?) {
+        let list = await programs(channel: channel)
+        let now = list.first { $0.isNow }
+        let next = list.filter { $0.start >= Date() }.min(by: { $0.start < $1.start })
+        return (now, next)
+    }
+
+    /// Search programme titles AND descriptions across channels.
+    func search(channels: [Channel], query: String) async -> [(channel: Channel, program: EPGProgram)] {
+        switch self {
+        case .xtream(let account):
+            return await EPGService.shared.search(account: account, channels: channels, query: query)
+        case .xmltv(_, let url):
+            return await XMLTVService.shared.search(url: url, channels: channels, query: query)
+        }
+    }
+
+    /// "From the beginning" URL for a programme that has started, or
+    /// nil when this provider gives no archive — the button simply
+    /// does not appear then, and the guide footer says so plainly.
+    /// - Xtream: timeshift with `utc=<start>` (works on panels that
+    ///   keep an archive; panels without one play live instead).
+    /// - XMLTV / M3U: only when the playlist entry carries a
+    ///   `catchup-source` template; `{utc}` is the programme start
+    ///   (unix), `{lutc}` is now, `{Y}{m}{d}{H}{M}{S}` are the start's
+    ///   UTC date parts. No template = no archive info = no button.
+    func catchupURL(channel: Channel, program: EPGProgram) -> URL? {
+        guard program.start <= Date() else { return nil }
+        switch self {
+        case .xtream:
+            return EPGService.catchupURL(channel: channel, program: program)
+        case .xmltv:
+            guard let template = channel.catchupSource, !template.isEmpty else { return nil }
+            let start = Int(program.start.timeIntervalSince1970)
+            var url = template
+                .replacingOccurrences(of: "{utc}", with: String(start))
+                .replacingOccurrences(of: "{lutc}", with: String(Int(Date().timeIntervalSince1970)))
+            let parts = Calendar.current.dateComponents(in: TimeZone(secondsFromGMT: 0) ?? .current, from: program.start)
+            let values: [String: String] = [
+                "{Y}": String(format: "%04d", parts.year ?? 0),
+                "{m}": String(format: "%02d", parts.month ?? 0),
+                "{d}": String(format: "%02d", parts.day ?? 0),
+                "{H}": String(format: "%02d", parts.hour ?? 0),
+                "{M}": String(format: "%02d", parts.minute ?? 0),
+                "{S}": String(format: "%02d", parts.second ?? 0),
+            ]
+            for (key, value) in values { url = url.replacingOccurrences(of: key, with: value) }
+            return URL(string: url)
+        }
+    }
+
+    /// The honest footer under the guide, per source.
+    var guideNote: String {
+        switch self {
+        case .xtream:
+            return "«من البداية» يعمل إن كان مزودك يدعم الأرشيف (Timeshift)؛ وإلا يبدأ البث المباشر من اللحظة الحالية."
+        case .xmltv:
+            return "الدليل من ملف XMLTV الذي تشير إليه قائمتك. «من البداية» يظهر فقط للقنوات التي تحمل قالب أرشيف (catchup-source) في القائمة؛ بقية القنوات بلا أرشيف معروف، فالدليل للعرض فقط."
+        }
+    }
+}
+
 /// One programme in the TV guide (Phase 3, from Strand's real EPG).
 struct EPGProgram: Identifiable, Hashable, Sendable {
     let id: String
@@ -27,10 +117,10 @@ struct EPGProgram: Identifiable, Hashable, Sendable {
 ///
 /// Data source: Xtream's `get_short_epg` (`player_api.php?action=
 /// get_short_epg&stream_id=…`), which returns the current day's listings
-/// for one channel. There is no EPG at all for plain M3U lists in this
-/// app (the M3U parser does not even capture a `tvg-url`), so M3U
-/// playlists simply show a gentle "guide not available" state instead of
-/// an error — see `EPGGuideView`.
+/// for one channel — and, since Phase 4, the XMLTV file a plain M3U
+/// list points to (`x-tvg-url`), fetched by `XMLTVService`. A list
+/// with neither simply shows no guide UI instead of an error — see
+/// `EPGGuideView` and `EPGSource`.
 ///
 /// Rules that keep this cheap and polite:
 /// - one channel at a time, on demand (never the whole playlist at once);
@@ -65,14 +155,6 @@ final class EPGService {
         let list = await fetchShortEPG(account: account, streamId: streamId)
         cache[channel.id] = Cached(programs: list, fetched: Date())
         return list
-    }
-
-    /// The programme on now, plus the next one, for a channel.
-    func nowNext(account: XtreamAccount, channel: Channel) async -> (now: EPGProgram?, next: EPGProgram?) {
-        let list = await programs(account: account, channel: channel)
-        let now = list.first { $0.isNow }
-        let next = list.filter { $0.start >= Date() }.min(by: { $0.start < $1.start })
-        return (now, next)
     }
 
     /// Search programme titles AND descriptions across channels (Strand's

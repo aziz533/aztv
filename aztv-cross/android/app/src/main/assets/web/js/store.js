@@ -46,15 +46,55 @@ AZ.store = (function () {
       if (!s.heroStyle) s.heroStyle = 'focus';
       if (s.heroMotion === undefined) s.heroMotion = true;
       if (s.skipIntro === undefined) s.skipIntro = true;
+      /* Phase 4: silent hero trailer from Jellyfin local trailers (on by
+         default; plays only when the hero item actually has one). */
+      if (s.heroTrailer === undefined) s.heroTrailer = true;
       return s;
     },
     saveSettings: function (s) { write('settings', s); },
 
-    /* ---------- Profiles (Phase 3) ----------
+    /* ---------- Profiles (Phase 3, hardened in Phase 4) ----------
        The default profile ("العائلة", id '') keeps the legacy keys 'favs' /
        'progress', so existing viewers lose nothing. Every other profile gets
        its own namespaced keys ('favs.<id>', 'progress.<id>'), so favourites
-       and continue-watching stay separate per person. Settings stay shared. */
+       and continue-watching stay separate per person. Settings stay shared.
+       Phase 4: the PIN is stored as a salted SHA-256 hash
+       ('sha256:<salt>:<hex>'), never as plain text; after 5 wrong tries the
+       profile locks for 60 seconds. A legacy plain-text PIN is verified once
+       and then silently migrated to a hash. */
+    hashPin: function (pin) {
+      var d = String(pin || '').replace(/\D/g, '').slice(0, 4);
+      if (!d) return '';
+      var salt = AZ.uid().slice(0, 8);
+      return 'sha256:' + salt + ':' + AZ.sha256(salt + ':' + d);
+    },
+    checkPin: function (p, input) {
+      var stored = p && p.pin ? String(p.pin) : '';
+      if (!stored) return true;
+      var d = String(input || '').replace(/\D/g, '').slice(0, 4);
+      if (!d) return false;
+      if (stored.indexOf('sha256:') === 0) {
+        var parts = stored.split(':');
+        return parts.length === 3 && AZ.sha256(parts[1] + ':' + d) === parts[2];
+      }
+      if (d === stored) {
+        var list = read('profiles', []);
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].id === p.id) { list[i].pin = this.hashPin(d); break; }
+        }
+        write('profiles', list);
+        return true;
+      }
+      return false;
+    },
+    pinLockUntil: function (id) { return read('pinLock.' + id, 0) || 0; },
+    notePinFail: function (id) {
+      var n = (read('pinFails.' + id, 0) || 0) + 1;
+      write('pinFails.' + id, n);
+      if (n >= 5) { write('pinLock.' + id, Date.now() + 60000); write('pinFails.' + id, 0); }
+      return n;
+    },
+    clearPinFails: function (id) { write('pinFails.' + id, 0); write('pinLock.' + id, 0); },
     profiles: function () { return read('profiles', []); },
     saveProfiles: function (list) { write('profiles', list); },
     activeProfile: function () { return read('activeProfile', '') || ''; },
@@ -72,7 +112,7 @@ AZ.store = (function () {
     },
     addProfile: function (name, pin) {
       var list = read('profiles', []);
-      var p = { id: 'pf' + AZ.uid(), name: String(name || '').trim() || 'ملف جديد', pin: String(pin || '').replace(/\D/g, '').slice(0, 4) || '', color: AZ.palettes[list.length % AZ.palettes.length][0] };
+      var p = { id: 'pf' + AZ.uid(), name: String(name || '').trim() || 'ملف جديد', pin: this.hashPin(pin), color: AZ.palettes[list.length % AZ.palettes.length][0] };
       list.push(p); write('profiles', list);
       return p;
     },
@@ -81,7 +121,10 @@ AZ.store = (function () {
       write('profiles', read('profiles', []).filter(function (p) { return p.id !== id; }));
       try { localStorage.removeItem(PREFIX + 'favs.' + id); } catch (e) { }
       try { localStorage.removeItem(PREFIX + 'progress.' + id); } catch (e) { }
+      try { localStorage.removeItem(PREFIX + 'pinFails.' + id); } catch (e) { }
+      try { localStorage.removeItem(PREFIX + 'pinLock.' + id); } catch (e) { }
       delete mem['favs.' + id]; delete mem['progress.' + id];
+      delete mem['pinFails.' + id]; delete mem['pinLock.' + id];
       if (read('activeProfile', '') === id) write('activeProfile', '');
     },
 

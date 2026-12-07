@@ -133,7 +133,42 @@ class H(http.server.SimpleHTTPRequestHandler):
                     out.append('<programme start="%s" stop="%s" channel="%d"><title>برنامج XMLTV %d</title><desc>وصف من ملف xmltv.php</desc></programme>' % (s.strftime(fmt), e.strftime(fmt), cid, n + 1))
             out.append('</tv>')
             self.send_response(200); self.send_header('Content-Type', 'application/xml'); self.end_headers(); self.wfile.write('\n'.join(out).encode('utf-8')); return
+        if self.path.startswith('/jf/'):
+            return self._jf()
         return super().do_GET()
+
+    def _jf(self):
+        """Minimal fake Jellyfin (Phase 4): login, resume, chapters and local
+        trailers, so the hero trailer and real skip positions can be tried
+        without a real server. Server: http://localhost:8765/jf  user test."""
+        u = urllib.parse.urlparse(self.path)
+        p = u.path
+
+        def send(obj, code=200):
+            body = json.dumps(obj, ensure_ascii=False).encode()
+            self.send_response(code); self.send_header('Content-Type', 'application/json'); self.end_headers(); self.wfile.write(body)
+
+        if p == '/jf/System/Info/Public':
+            return send({'ServerName': 'Mock Jellyfin', 'Version': '10.9.0'})
+        if p.startswith('/jf/Videos/') and p.endswith('/stream'):
+            f = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'sample.mp4')
+            data = open(f, 'rb').read()
+            self.send_response(200); self.send_header('Content-Type', 'video/mp4'); self.send_header('Content-Length', str(len(data))); self.end_headers(); self.wfile.write(data); return
+        if '/LocalTrailers' in p:
+            return send({'Items': [{'Id': 'tr1', 'Name': 'Trailer', 'Type': 'Trailer', 'MediaType': 'Video'}], 'TotalRecordCount': 1})
+        if p.endswith('/Items/Resume'):
+            return send({'Items': [{'Id': 'jf1', 'Name': 'فيلم تجريبي', 'Type': 'Movie', 'RunTimeTicks': 54000000000,
+                                    'Overview': 'فيلم تجريبي لاختبار التريلر والتخطي.',
+                                    'UserData': {'PlaybackPositionTicks': 600000000, 'PlayedPercentage': 10}}], 'TotalRecordCount': 1})
+        if p.endswith('/Items/jf1'):
+            # Chapters: Intro 0:00–1:25, Main, Credits at 8:30 — the player must
+            # jump to 1:25 (85 s) on Green, not to a fixed guess of its own.
+            return send({'Id': 'jf1', 'Name': 'فيلم تجريبي', 'Type': 'Movie', 'RunTimeTicks': 54000000000,
+                         'Overview': 'فيلم تجريبي لاختبار التريلر والتخطي.',
+                         'Chapters': [{'Name': 'Intro', 'StartPositionTicks': 0},
+                                      {'Name': 'Main', 'StartPositionTicks': 850000000},
+                                      {'Name': 'Credits', 'StartPositionTicks': 5100000000}]})
+        self.send_response(404); self.end_headers()
 
     def _live(self):
         sid = ''.join(ch for ch in self.path.split('/')[-1].split('.')[0] if ch.isdigit()) or '0'
@@ -167,6 +202,9 @@ class H(http.server.SimpleHTTPRequestHandler):
     def do_POST(self):
         if self.path.startswith('/proxy'):
             return self._proxy('POST')
+        if self.path.startswith('/jf/Users/AuthenticateByName'):
+            body = json.dumps({'User': {'Id': 'u1'}, 'AccessToken': 'mock-token'}, ensure_ascii=False).encode()
+            self.send_response(200); self.send_header('Content-Type', 'application/json'); self.end_headers(); self.wfile.write(body); return
         self.send_response(404); self.end_headers()
 
 

@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- TV Top Shelf Extension target for AZ TV (Phase 4, staged — not yet referenced by the project). -->
+	<!-- In Xcode: File → New → Target → tvOS → TV Top Shelf Extension, name it "AZ TV Top Shelf", -->
+	<!-- then replace the generated Info.plist with this file and add Core/TopShelf.swift to the -->
+	<!-- extension target (its AZTopShelfProvider is the principal class below). The extension's -->
+	<!-- bundle id must be "<app bundle id>.TopShelf", and the App Group capability "group.aztv" -->
+	<!-- must be enabled on BOTH the app target and this extension target, or the provider reads -->
+	<!-- an empty cache (TopShelfData falls back to standard defaults until the group exists). -->
+	<key>CFBundleDevelopmentRegion</key>
+	<string>ar</string>
+	<key>CFBundleDisplayName</key>
+	<string>AZ TV Top Shelf</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>XPC!</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>NSExtension</key>
+	<dict>
+		<key>NSExtensionPointIdentifier</key>
+		<string>com.apple.tv-top-shelf</string>
+		<key>NSExtensionPrincipalClass</key>
+		<string>AZTopShelfProvider</string>
+	</dict>
+</dict>
+</plist>

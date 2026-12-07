@@ -149,8 +149,17 @@ AZ.screens.myspace = function () {
               var err = m.appendChild(el('div.muted', { style: { color: '#e6332a' } }));
               m.appendChild(el('div', null, [
                 el('div.btn.primary.f', { tabindex: -1, text: 'دخول', onclick: function () {
-                  if (f.input.value.trim() === p.pin) { close(); doSwitch(p); }
-                  else err.textContent = 'رمز غير صحيح';
+                  /* Phase 4: hashed PIN + 60 s lock after 5 wrong tries. */
+                  var lockUntil = AZ.store.pinLockUntil(p.id);
+                  if (lockUntil > Date.now()) {
+                    err.textContent = 'مقفل مؤقتاً بعد محاولات كثيرة — حاول بعد ' + Math.ceil((lockUntil - Date.now()) / 1000) + ' ثانية';
+                    return;
+                  }
+                  if (AZ.store.checkPin(p, f.input.value.trim())) { AZ.store.clearPinFails(p.id); close(); doSwitch(p); }
+                  else {
+                    var n = AZ.store.notePinFail(p.id);
+                    err.textContent = n >= 5 ? 'محاولات كثيرة — الملف مقفل لمدة دقيقة' : 'رمز غير صحيح';
+                  }
                 } }),
                 el('div.btn.f', { tabindex: -1, text: 'إلغاء', onclick: close })
               ]));

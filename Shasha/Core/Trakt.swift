@@ -8,6 +8,16 @@ enum TraktSettings {
     static let clientSecretKey = "trakt.clientSecret"
     static let tokenKey = "trakt.token"
 
+    /// Phase 4: the token lives under a per-profile key, so each
+    /// profile links its own Trakt account (history, watchlist,
+    /// favourites and scrobbling follow that account). The legacy
+    /// shared token is migrated into the current profile once, by
+    /// `ProfileData.activate` on first launch after the update, and
+    /// left as a backup.
+    static func tokenKey(for profile: UUID? = ProfileData.currentId) -> String {
+        ProfileData.scopedSecretKey(tokenKey, profile: profile)
+    }
+
     static var clientId: String? { nonEmpty(Keychain.get(clientIdKey)) }
     static var clientSecret: String? { nonEmpty(Keychain.get(clientSecretKey)) }
 
@@ -84,8 +94,37 @@ final class TraktService {
     private(set) var linkError: String?
 
     private init() {
-        if let json = Keychain.get(TraktSettings.tokenKey), let data = json.data(using: .utf8) {
+        if let json = Keychain.get(TraktSettings.tokenKey()), let data = json.data(using: .utf8) {
             token = try? JSONDecoder.trakt.decode(TraktToken.self, from: data)
+        }
+        // Phase 4: switching profile swaps the Trakt account — drop
+        // every in-memory trace of the old account and load the new
+        // one's watched state. The token itself is read per profile
+        // (see `applyProfile`).
+        NotificationCenter.default.addObserver(forName: ProfileData.didChange, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.applyProfile(ProfileData.currentId) }
+        }
+    }
+
+    /// Switches this service to another profile's Trakt account:
+    /// forgets the old account's token, user, watched marks, watchlist
+    /// keys and playback cache, then loads the new account's watched
+    /// state (a profile with no linked Trakt simply stays unlinked).
+    func applyProfile(_ profile: UUID?) {
+        token = nil; userName = nil
+        pendingCode = nil; linkError = nil
+        playbackCache = nil
+        watchedMovieIMDB = []; watchedMovieTMDB = []
+        watchedEpisodes = [:]; followedShows = []; episodePlays = 0
+        watchlistKeys = []
+        if let json = Keychain.get(TraktSettings.tokenKey(for: profile)), let data = json.data(using: .utf8) {
+            token = try? JSONDecoder.trakt.decode(TraktToken.self, from: data)
+        }
+        guard token != nil else { return }
+        Task {
+            await loadUser()
+            await loadWatched()
+            await loadWatchlistKeys()
         }
     }
 
@@ -152,12 +191,12 @@ final class TraktService {
 
     func unlink() {
         token = nil; userName = nil
-        Keychain.set(nil, for: TraktSettings.tokenKey)
+        Keychain.set(nil, for: TraktSettings.tokenKey())
     }
 
     private func save(_ t: TraktToken) {
         token = t
-        if let data = try? JSONEncoder.trakt.encode(t) { Keychain.set(String(data: data, encoding: .utf8), for: TraktSettings.tokenKey) }
+        if let data = try? JSONEncoder.trakt.encode(t) { Keychain.set(String(data: data, encoding: .utf8), for: TraktSettings.tokenKey()) }
     }
 
     private func refreshIfNeeded() async throws {

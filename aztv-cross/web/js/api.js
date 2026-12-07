@@ -376,6 +376,54 @@ AZ.jf = {
     return AZ.jf.get('/Users/' + s.userId + '/Items/Latest', { ParentId: view.Id, Limit: 20, Fields: AZ.jf.fields });
   },
   item: function (id) { var s = AZ.store.jellyfin(); return AZ.jf.get('/Users/' + s.userId + '/Items/' + id, { Fields: AZ.jf.fields + ',MediaSources' }); },
+
+  /* ---------- Phase 4: real intro/credits segments + hero trailers ----------
+     Chapters come from the full Jellyfin item (BaseItemDto.Chapters); the
+     Intro Skipper plugin, when installed on the server, exposes exact intro
+     timestamps at /Episode/<id>/IntroTimestamps and wins over chapters.
+     Both are best-effort: a server without chapters or the plugin returns
+     no segments, and the player keeps its documented fixed-time fallback.
+     Local trailers are files stored next to the movie on the server
+     (movie-trailer.mp4) — the only trailer source that plays directly in a
+     WebView. TMDb/YouTube trailers are links, not playable files, so they
+     are never used here. */
+  _segmentsFromChapters: function (list) {
+    var introEnd = null, creditsStart = null;
+    for (var i = 0; i < list.length; i++) {
+      var n = list[i].name || '';
+      if (!introEnd && /intro|opening|مقدمة|افتتاحية|شارة البداية/i.test(n)) {
+        introEnd = (i + 1 < list.length) ? list[i + 1].start : null;
+      }
+      if (!creditsStart && /credit|outro|ending|نهاية|ختام|شارة النهاية/i.test(n)) creditsStart = list[i].start;
+    }
+    return { introEnd: introEnd, creditsStart: creditsStart, source: introEnd || creditsStart ? 'chapters' : 'none' };
+  },
+  _chaptersCache: {},
+  chapters: function (id) {
+    var cache = AZ.jf._chaptersCache;
+    if (cache[id]) return Promise.resolve(cache[id]);
+    var introP = AZ.jf.get('/Episode/' + id + '/IntroTimestamps', {}).then(function (r) {
+      return r && typeof r.IntroEnd === 'number' ? { introEnd: r.IntroEnd } : null;
+    }).catch(function () { return null; });
+    var chP = AZ.jf.item(id).then(function (it) {
+      var list = (it && it.Chapters) || [];
+      return list.map(function (c) {
+        return { name: c.Name || '', start: (c.StartPositionTicks || 0) / 1e7 };
+      }).filter(function (c) { return c.start >= 0; }).sort(function (a, b) { return a.start - b.start; });
+    }).catch(function () { return []; });
+    return Promise.all([introP, chP]).then(function (r) {
+      var segs = AZ.jf._segmentsFromChapters(r[1]);
+      if (r[0] && r[0].introEnd) { segs.introEnd = r[0].introEnd; segs.source = 'intro-skipper'; }
+      cache[id] = segs;
+      return segs;
+    });
+  },
+  localTrailers: function (itemId) {
+    var s = AZ.store.jellyfin();
+    if (!s) return Promise.resolve([]);
+    return AZ.jf.get('/Users/' + s.userId + '/Items/' + itemId + '/LocalTrailers')
+      .then(function (r) { return r.Items || []; }).catch(function () { return []; });
+  },
   seasons: function (id) { var s = AZ.store.jellyfin(); return AZ.jf.get('/Shows/' + id + '/Seasons', { userId: s.userId }).then(function (r) { return r.Items || []; }); },
   episodes: function (id, seasonId) {
     var s = AZ.store.jellyfin();

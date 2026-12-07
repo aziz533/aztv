@@ -49,10 +49,18 @@ AZ.player = (function () {
     $('#pl-hint').textContent = live ? '▲ ▼ لتغيير القناة  •  رجوع للخروج' : 'OK إيقاف/تشغيل  •  ◀ ▶ تقديم وترجيع 10 ث  •  رجوع للخروج';
   }
 
-  /* Skip-intro / skip-credits pill (Phase 3, web player only). The web app has
-     no IntroDB/chapter source, so this is an honest time shortcut: intro =
-     jump to 1:25, credits = jump to the last seconds. It is off in Settings. */
-  var introSkipped = false;
+  /* Skip-intro / skip-credits pill (Phase 3, web player only; Phase 4: real
+     positions when the Jellyfin server knows them). `segments` is filled
+     from Jellyfin chapters (or the Intro Skipper plugin) when the item
+     plays; without segments the pill keeps its documented fixed-time
+     shortcut (intro = 1:25, credits = last 90 s). Xtream VOD has no chapter
+     data at all, so it always uses the fallback. It is off in Settings. */
+  var introSkipped = false, segments = null;
+  function loadSegments() {
+    segments = null;
+    if (!cur || cur.live || !cur.jfId || !AZ.jf || !AZ.jf.chapters) return;
+    AZ.jf.chapters(cur.jfId).then(function (s) { if (cur && cur.jfId) segments = s; }).catch(function () { });
+  }
   function updateSkipPill() {
     var pill = $('#pl-skip');
     if (!pill) return;
@@ -60,10 +68,12 @@ AZ.player = (function () {
     if (!cur || cur.live || !s.skipIntro || !video) { pill.classList.add('hidden'); return; }
     var d = video.duration || 0, t = video.currentTime || 0;
     if (!d || !isFinite(d)) { pill.classList.add('hidden'); return; }
-    if (!introSkipped && t >= 5 && t <= 120) {
+    var introEnd = segments && segments.introEnd ? segments.introEnd : 85;
+    var creditsAt = segments && segments.creditsStart ? segments.creditsStart : d - 90;
+    if (!introSkipped && t >= 5 && t < introEnd) {
       pill.textContent = '⏭ تخطي المقدمة — الزر الأخضر';
       pill.classList.remove('hidden');
-    } else if (d - t <= 90 && d - t > 5) {
+    } else if (t >= creditsAt && d - t > 5) {
       pill.textContent = '⏭ تخطي النهاية — الزر الأصفر';
       pill.classList.remove('hidden');
     } else pill.classList.add('hidden');
@@ -118,6 +128,7 @@ AZ.player = (function () {
     video.src = cur.url;
     video.load();
     safePlay();
+    loadSegments();
     clearInterval(saveTimer);
     saveTimer = setInterval(function () { tick(); }, 1000);
   }
@@ -164,10 +175,12 @@ AZ.player = (function () {
       osd();
       return true;
     }
-    /* Green = skip intro (jump to 1:25), Yellow = skip to the end credits tail. */
+    /* Green = skip intro (real chapter end when Jellyfin knows it, else
+       the documented 1:25 shortcut), Yellow = skip to the end credits tail. */
     if (AZ.isKey(code, K.GREEN) && AZ.store.settings().skipIntro) {
       if (video && video.duration && isFinite(video.duration)) {
-        video.currentTime = Math.min(85, video.duration - 10);
+        var jump = segments && segments.introEnd ? segments.introEnd : 85;
+        video.currentTime = Math.min(jump, video.duration - 10);
         introSkipped = true; tick(); osd();
       }
       return true;
@@ -284,19 +297,33 @@ AZ.player = (function () {
     close();
   }
 
-  /* ---------- Multiview (Phase 3, web player: webOS / browser) ----------
+  /* ---------- Multiview (Phase 3, web player: webOS / browser; Phase 4: safe count + tile errors) ----------
      Up to 4 live channels in a grid; the sound follows the focused tile.
      Android uses the native DualActivity (2 channels, ExoPlayer) instead: the
      WebView <video> element cannot play MPEG-TS live streams, and a TV has
      only one or two hardware video decoders — 4 ExoPlayers would stall or
      crash on most Android TVs. So on Android, multi() with >2 channels falls
-     back to the native dual mode with the first two channels + a toast. */
+     back to the native dual mode with the first two channels + a toast.
+     Phase 4: the safe tile count is capped by device capability (webOS and
+     weak boxes: 2), and by the provider's max_connections when the account
+     told us at login — a 1-connection subscription simply cannot play two
+     of its channels at once. A tile that fails to play shows why instead of
+     staying black and silent. */
   var mvState = null;
+  function safeMvCount() {
+    if (AZ.platform === 'android') return { max: 2, reason: 'android-dual' };
+    if (AZ.platform === 'webos') return { max: 2, reason: 'webos' };
+    var cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
+    var mem = (typeof navigator !== 'undefined' && navigator.deviceMemory) || 8;
+    if (cores <= 2 || mem <= 2) return { max: 2, reason: 'weak-device' };
+    return { max: 4, reason: 'ok' };
+  }
   function mvStop() {
     if (!mvState) return;
     mvState.tiles.forEach(function (t) {
       try { t.video.pause(); t.video.removeAttribute('src'); t.video.load(); } catch (e) { }
       t.video.muted = true;
+      t.video.onerror = null; t.video.onplaying = null;
       /* Put the <video> elements back under #player before the grid is
          cleared — clearing would detach them from the document entirely. */
       var pl = $('#player');
@@ -357,7 +384,23 @@ AZ.player = (function () {
       var tile = el('div.mv-tile' + (i === 0 ? '.on' : ''), null, [el('div.mv-label', { text: ch.name })]);
       tile.appendChild(v);
       grid.appendChild(tile);
-      return { ch: ch, video: v, tile: tile };
+      var t = { ch: ch, video: v, tile: tile, err: null };
+      /* A failed tile says so on the tile (and once as a toast) instead of
+         staying black: usually the provider's connection limit or an
+         unsupported format, not a bug in the grid. Property assignment (not
+         addEventListener) so repeated multiview sessions don't pile up
+         listeners on the four reused <video> elements. */
+      v.onerror = function () {
+        if (t.err) return;
+        t.err = el('div.mv-err', { text: 'تعذر تشغيل هذه القناة' });
+        tile.appendChild(t.err);
+        if (!mvState || !mvState.warned) {
+          if (mvState) mvState.warned = true;
+          AZ.toast('تعذّر تشغيل قناة — قد يكون حد اتصالات الاشتراك أو صيغة غير مدعومة', 5000);
+        }
+      };
+      v.onplaying = function () { if (t.err) { t.err.parentNode.removeChild(t.err); t.err = null; } };
+      return t;
     });
     grid.classList.remove('hidden');
     show('#player', true); show('#pl-spin', false); show('#pl-osd', false);
@@ -368,10 +411,33 @@ AZ.player = (function () {
   }
 
   return {
+    safeMvCount: safeMvCount,
     multi: function (channels) {
       channels = (channels || []).slice(0, 4);
       if (channels.length < 2) { AZ.toast('اختر قناتين على الأقل'); return; }
-      multiStart(channels);
+      /* Device-safe cap first (webOS / weak box: 2 tiles). */
+      var safe = safeMvCount(), trimmed = false;
+      if (channels.length > safe.max) { channels = channels.slice(0, safe.max); trimmed = true; }
+      /* Provider connection limit (known from login): never start more
+         simultaneous streams from one account than it allows. */
+      var limits = {};
+      AZ.store.accounts().forEach(function (a) { if (a.maxConnections) limits[a.id] = Number(a.maxConnections) || 0; });
+      var kept = [], perAcc = {}, droppedForLimit = false;
+      channels.forEach(function (ch) {
+        var lim = limits[ch.src];
+        if (lim) {
+          perAcc[ch.src] = (perAcc[ch.src] || 0) + 1;
+          if (perAcc[ch.src] > lim) { droppedForLimit = true; return; }
+        }
+        kept.push(ch);
+      });
+      if (kept.length < 2) {
+        AZ.toast('اشتراكك يسمح ببث واحد في نفس الوقت — العرض المتعدد يحتاج اتصالين على الأقل', 5000);
+        return;
+      }
+      if (trimmed) AZ.toast('هذا الجهاز يعرض ' + safe.max + ' قنوات معاً بأمان — تم عرض أول ' + safe.max, 5000);
+      else if (droppedForLimit) AZ.toast('بعض القنوات أُسقطت لأن اشتراكك يحد عدد البثوث المتزامنة', 5000);
+      multiStart(kept);
     },
     /* Picture from vch, sound from ach. */
     /* opts.autoSync: line the two channels up automatically as soon as both play. */

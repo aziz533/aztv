@@ -194,7 +194,15 @@ input[dir=ltr] { text-align: left; }
 .hero.no-bg { background: linear-gradient(135deg, #3a1512 0%, var(--paper) 55%, #12224d 100%); }
 .hero.no-bg .hero-bg { display: none; }
 
-/* ---------- Phase 3: EPG guide ---------- */
+/* Phase 4: hero trailer (Jellyfin local trailers) — a muted video layer
+   above the photo; it fades in when a trailer starts, the photo stays
+   underneath as the fallback. */
+.hero-trailer { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .8s ease; pointer-events: none; }
+.hero-trailer.on { opacity: 1; }
+.hero.trailer-on .hero-bg { opacity: 0 !important; }
+
+/* Phase 4: a multiview tile that failed to play says so on the tile. */
+.mv-err { position: absolute; inset: 0; z-index: 3; display: flex; align-items: center; justify-content: center; text-align: center; padding: 2rem; background: rgba(0,0,0,.55); color: var(--cream); font-size: 2.2rem; font-weight: 700; line-height: 1.4; }
 .epg-list { padding-bottom: 4rem; }
 .epg-row { display: flex; gap: 2.4rem; align-items: flex-start; margin-bottom: 2rem; }
 .epg-ch { width: 30rem; flex: none; background: var(--paper); border-radius: 1.2rem; padding: 1.6rem 2rem; }

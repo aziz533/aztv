@@ -1,8 +1,11 @@
 import Foundation
 
 /// Where you stopped in each film/episode, kept on this device (the server doesn't store it).
+/// Phase 4: scoped per profile — each profile has its own positions
+/// and its own hidden-titles list (see `ProfileData`). The legacy
+/// shared keys were migrated into the default profile once, on update.
 enum WatchProgress {
-    private static let key = "watchProgress.v1"
+    private static var key: String { ProfileData.scopedKey("watchProgress.v1") }
     private struct Entry: Codable {
         var position: Double; var duration: Double; var updated: Date
         // What it was (for "continue watching" on the home page).
@@ -41,7 +44,8 @@ enum WatchProgress {
 
     // Titles you removed from "continue watching" (TMDbTitle keys); playing one again brings it back.
     // Watching it after that (here or on another device) brings it back.
-    private static let hiddenKey = "continueHidden.v2"
+    // Phase 4: per profile, like the progress itself.
+    private static var hiddenKey: String { ProfileData.scopedKey("continueHidden.v2") }
     static var hidden: [String: Date] {
         get { (UserDefaults.standard.dictionary(forKey: hiddenKey) as? [String: Date]) ?? [:] }
         set { UserDefaults.standard.set(newValue, forKey: hiddenKey) }

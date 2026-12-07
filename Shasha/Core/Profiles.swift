@@ -5,14 +5,11 @@ import Observation
 /// One person on a shared TV (Phase 3, from Nuvio's free profiles).
 ///
 /// A profile is an identity + an optional PIN + an optional lock on
-/// Settings. It is NOT a separate account: Jellyfin, Trakt and the
-/// watch history are still the household's shared server data in this
-/// version (those stores are app-wide singletons), so a profile does not
-/// hide what another profile watched. What it does give you, honestly:
-/// a name and colour on "My Space", a PIN gate before Settings can be
-/// changed, and a switcher on the shared TV. Full per-profile isolation
-/// (separate Trakt/progress) needs those singletons to become
-/// per-profile, which is a Phase 4 job — see SHASHA-CHANGES.md.
+/// Settings — and, since Phase 4, the owner of its own viewing data:
+/// its Trakt account, its Jellyfin user, its watch history, its
+/// continue-watching list and its channel favourites (see
+/// `ProfileData`). What is still shared is the household's IPTV
+/// playlist list and the home-row layout, not the viewing data.
 struct AZProfile: Codable, Identifiable, Hashable {
     var id = UUID()
     var name: String
@@ -72,6 +69,11 @@ final class ProfileStore {
         } else {
             currentId = profiles.first?.id
         }
+        // Phase 4: the scoped stores read this id from here on. This
+        // runs before AppStore/IPTVStore are created (see ShashaApp),
+        // so their first read already uses the right namespace, and
+        // the one-time legacy migration happens exactly once here.
+        ProfileData.activate(currentId, migrateLegacy: true)
     }
 
     var current: AZProfile? { profiles.first { $0.id == currentId } ?? profiles.first }
@@ -98,6 +100,7 @@ final class ProfileStore {
         guard !profile.name.isEmpty else { return }
         profiles.append(profile)
         currentId = profile.id
+        applyCurrent()
         save()
     }
 
@@ -111,6 +114,7 @@ final class ProfileStore {
         guard profiles.count > 1 else { return }
         profiles.removeAll { $0.id == profile.id }
         if currentId == profile.id { currentId = profiles.first?.id }
+        applyCurrent()
         save()
     }
 
@@ -125,7 +129,17 @@ final class ProfileStore {
         guard profile.verifies(pin: pin ?? "") || !profile.hasPIN else { return false }
         currentId = profile.id
         settingsUnlocked = false
+        applyCurrent()
         save()
         return true
+    }
+
+    /// Points the scoped stores at the current profile and tells them
+    /// to reload. `WatchProgress`/`HomeSnapshot` read the id directly,
+    /// so this is what wakes the observing stores (Trakt, Jellyfin
+    /// session, channel favourites) after a switch.
+    private func applyCurrent() {
+        ProfileData.activate(currentId)
+        NotificationCenter.default.post(name: ProfileData.didChange, object: nil)
     }
 }

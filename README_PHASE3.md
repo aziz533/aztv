@@ -1,25 +1,33 @@
-# AZ TV — Phase 3 copy (separate branch)
+# AZ TV — Phase 3 + 4 copy (separate branch)
 
 This branch (`phase3-copy`) is a **separate working copy** of AZ TV after
-Phase 1–3 improvements. It is **not** the main line and it is **not** a
+Phase 1–4 improvements. It is **not** the main line and it is **not** a
 release. The `main` branch and the `v1.0.0` release (APK/IPK, Downloader
 code 8495974) are untouched.
 
 ## What is in this branch
 
-- `Shasha/` — Apple TV / Mac app (SwiftUI, Arabic RTL). Phases 1–3:
+- `Shasha/` — Apple TV / Mac app (SwiftUI, Arabic RTL). Phases 1–4:
   Hero with Play/Resume button, three Hero modes, Essential/Advanced
   settings, smart source ranking, Board + Calendar, shelves builder,
   Xtream EPG, Catch-up, PIN profiles, Multiview up to 4, skip-intro,
   cache-first home, QR + setup-code sharing, themes + Ambient Mode,
-  Top Shelf provider.
+  Top Shelf provider, full per-profile data separation (Phase 4),
+  M3U/XMLTV EPG (Phase 4), real local Jellyfin hero trailers
+  (Phase 4), and Top Shelf App Group + plist (Phase 4).
 - `aztv-cross/` — Android TV / LG webOS app (WebView + Java wrapper).
-  Phases 1 and 3: Hero page, theme engine (4 themes), rows builder,
+  Phases 1, 3 and 4: Hero page, theme engine (4 themes), rows builder,
   real EPG (Xtream + XMLTV), Catch-up, PIN profiles, Multiview up to 4,
-  cache-first home, setup-code sharing, Ambient Mode.
+  cache-first home, setup-code sharing, Ambient Mode, Android home
+  recommendations row (Phase 4), pure-JS QR encoder (Phase 4),
+  Jellyfin-chapter skip positions (Phase 4), SHA-256 PIN hashing
+  (Phase 4).
 - `SHASHA-CHANGES.md` and `AZTV-CROSS-CHANGES.md` — full per-phase
   change logs, including what was deliberately *not* done and why.
 - `README_MAC_TEST.md` — how to test the Mac build.
+- `ANDROID-APK-BUILD.md` — notes from the (failed) attempt to build a
+  debug APK on Linux; the APK must be built on a machine with JDK 17,
+  Android SDK and Gradle (see below).
 
 ## What is NOT in this branch (binary assets)
 
@@ -37,9 +45,10 @@ from this branch alone will lack app icons and Top Shelf art until the
 assets are restored.
 
 **The complete copy (source + all binary assets) is in the trial ZIPs**
-sent to the owner: `AZTV-Mac-phase3-test.zip` and
-`AZTV-Android-LG-phase3-test.zip`. To build from this branch, copy the
-missing assets back from one of those ZIPs (same relative paths).
+sent to the owner: `AZTV-Mac-phase4-test.zip` and
+`AZTV-Android-LG-phase4-test.zip` (Phase 4; Phase 3 ZIPs are the older
+set). To build from this branch, copy the missing assets back from one
+of those ZIPs (same relative paths).
 
 ## Building
 

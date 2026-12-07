@@ -410,9 +410,10 @@ struct SettingsView: View {
                 Slider(value: $heroDim, in: 0.35...0.95, step: 0.05)
             }
             Toggle("إظهار طاقم العمل في Hero", isOn: $heroShowCast)
-            // Phase 3 Hero motion: Ken Burns drift, still, or silent
-            // trailer (falls back to drift — no playable trailer source
-            // exists yet; see TrailerSource).
+            // Phase 4 Hero motion: Ken Burns drift, still, or silent
+            // trailer (a local Jellyfin trailer when the server has
+            // one, else drift — YouTube links are never played; see
+            // TrailerSource).
             Picker("حركة خلفية Hero", selection: $heroMotionRaw) {
                 ForEach(HeroMotion.allCases) { Text($0.label).tag($0.rawValue) }
             }

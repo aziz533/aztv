@@ -135,7 +135,7 @@ enum HeroMotion: String, CaseIterable, Identifiable {
         switch self {
         case .kenBurns: return "الخلفية تقترب ببطء — بديل الحركة الافتراضي."
         case .still: return "صورة ثابتة، بلا أي حركة."
-        case .trailer: return "يشغّل تريلراً صامتاً إن وُجد فيديو قابل للتشغيل؛ وإلا يعرض الحركة البطيئة. حالياً لا يوجد مصدر فيديو قابل للتشغيل (TMDb يعطي روابط YouTube فقط) — انظر TrailerSource."
+        case .trailer: return "يشغّل تريلراً صامتاً إن وُجد تريلر محلي للعنوان على سيرفر Jellyfin؛ وإلا يعرض الحركة البطيئة. روابط YouTube من TMDb لا تُشغَّل داخل المشغل أبداً — انظر TrailerSource."
         }
     }
     static var current: HeroMotion {

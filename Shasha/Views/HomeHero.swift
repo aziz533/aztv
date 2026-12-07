@@ -56,15 +56,26 @@ struct HomeHeroSection: View {
     @AppStorage(SettingsKey.heroBackdropStyle) private var backdropStyleRaw = HeroBackdropStyle.cinematic.rawValue
     @AppStorage(SettingsKey.heroMotion) private var heroMotionRaw = HeroMotion.kenBurns.rawValue
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(AppStore.self) private var store
+    /// Phase 4: a playable silent trailer for the current title, when
+    /// the Jellyfin server has a local one (see `TrailerSource`).
+    /// Nil = none found (yet), or motion is not "trailer" — the Ken
+    /// Burns still below stays the backdrop in both cases.
+    @State private var trailerURL: URL?
+    @State private var trailerFetchedFor: String?
     /// Ken Burns drift phase: false = resting scale, true = slowly zoomed in.
     @State private var drifted = false
 
     /// Motion is on only when the user asked for it AND the system has
-    /// not asked for reduced motion. "Trailer" behaves like Ken Burns
-    /// today: TrailerSource has no playable URL yet, so there is no
-    /// video to play — see TrailerSource.swift.
+    /// not asked for reduced motion. "Trailer" plays the server's
+    /// local trailer when `TrailerSource` finds one (Phase 4) and
+    /// falls back to Ken Burns while it loads or when there is none —
+    /// see TrailerSource.swift. YouTube links are never played.
     private var motionEnabled: Bool {
         HeroMotion(rawValue: heroMotionRaw) != .still && !reduceMotion
+    }
+    private var wantsTrailer: Bool {
+        HeroMotion(rawValue: heroMotionRaw) == .trailer && !reduceMotion
     }
     @AppStorage(SettingsKey.heroDim) private var heroDim = HeroBackdropStyle.defaultDim
     @AppStorage(SettingsKey.heroShowCast) private var showCast = true
@@ -181,6 +192,14 @@ struct HomeHeroSection: View {
             }
         }
         .task(id: current?.id) { await loadInfo() }
+        .onChange(of: heroMotionRaw) { _, _ in
+            // The motion setting changed (e.g. the user picked
+            // "trailer" in Settings): re-resolve the trailer for the
+            // current title instead of waiting for the next card.
+            trailerFetchedFor = nil
+            trailerURL = nil
+            Task { await loadInfo() }
+        }
     }
 
     // MARK: Header
@@ -190,6 +209,16 @@ struct HomeHeroSection: View {
             let width = geo.size.width + px(260)
             ZStack(alignment: .top) {
                 if backdropStyle == .cinematic, let url = info?.backdrop {
+                    // Phase 4: a real silent trailer when the server has
+                    // a local one for this title; the still below stays
+                    // underneath it, so a trailer that fails to load
+                    // degrades to the Ken Burns drift, never to black.
+                    if wantsTrailer, let trailerURL {
+                        HeroTrailerView(url: trailerURL)
+                            .id(trailerURL)
+                            .frame(width: width, height: px(1000))
+                            .transition(.opacity)
+                    }
                     // No .id(url): the view (and its already-loaded picture) stays
                     // alive while the next backdrop loads, so the background
                     // crossfades instead of flashing to black on every card.
@@ -199,6 +228,7 @@ struct HomeHeroSection: View {
                         .transition(.opacity)
                         .scaleEffect(motionEnabled && drifted ? 1.08 : 1.0)
                         .animation(.easeInOut(duration: 14), value: drifted)
+                        .opacity(wantsTrailer && trailerURL != nil ? 0 : 1)
                         .onAppear {
                             Task { try? await Task.sleep(for: .milliseconds(500)); drifted = true }
                         }
@@ -396,6 +426,17 @@ struct HomeHeroSection: View {
         withAnimation(.easeInOut(duration: 0.35)) {
             info = fresh
             art = freshArt
+        }
+        // Phase 4: when the motion setting is "trailer", ask the
+        // server for a local trailer for this title (once per title —
+        // TrailerSource also caches the answer). A nil answer leaves
+        // the Ken Burns still as the backdrop; a URL swaps the
+        // backdrop to the muted looping trailer above.
+        if wantsTrailer, trailerFetchedFor != item.id {
+            trailerFetchedFor = item.id
+            trailerURL = nil
+            let client = store.session.map(JellyfinClient.init(session:))
+            trailerURL = await TrailerSource.shared.url(for: item.title, jellyfin: client)
         }
     }
 }

@@ -21,6 +21,7 @@ import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.Toast;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -37,6 +38,9 @@ public class MainActivity extends Activity {
     private WebView web;
     private FrameLayout frame;
     private static boolean crashHookInstalled = false;
+    /** Deep-link payload from a home-screen recommendation (aztv://play/<json>),
+     *  delivered to the web UI once it has loaded. */
+    private String pendingChannel = null;
 
     /** Keeps the last crash's stack trace in the app's files so the next launch can show it (Settings → About). */
     static void logProblem(android.content.Context c, String what) {
@@ -80,6 +84,30 @@ public class MainActivity extends Activity {
         }
         createWeb(state);
         hideSystemUi();
+        handleDeepLink(getIntent());
+    }
+
+    /** aztv://play/<json> from a home-screen recommendation programme. */
+    private void handleDeepLink(Intent intent) {
+        if (intent == null || intent.getData() == null) return;
+        Uri d = intent.getData();
+        if (!"aztv".equals(d.getScheme())) return;
+        java.util.List<String> seg = d.getPathSegments();
+        if (seg.size() >= 2 && "play".equals(seg.get(0))) pendingChannel = Uri.decode(seg.get(1));
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleDeepLink(intent);
+        deliverPendingChannel();
+    }
+
+    private void deliverPendingChannel() {
+        if (pendingChannel == null || web == null) return;
+        String ref = pendingChannel; pendingChannel = null;
+        web.evaluateJavascript("if(window.AZ && AZ.openChannel) AZ.openChannel(" + JSONObject.quote(ref) + ")", null);
     }
 
     @SuppressLint({"SetJavaScriptEnabled", "AddJavascriptInterface"})
@@ -98,6 +126,10 @@ public class MainActivity extends Activity {
         s.setUseWideViewPort(true);
         if (Build.VERSION.SDK_INT >= 21) s.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                deliverPendingChannel();
+            }
             /* Android may kill the WebView's separate renderer process to free memory (likely while a channel plays).
                Unhandled, that takes the whole app down; instead rebuild the interface and keep the player running. */
             @Override public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
@@ -235,6 +267,18 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String version() { return BuildConfig.VERSION_NAME; }
+
+        /** Phase 4: publish continue-watching + favourites as the launcher's
+         *  AZ TV recommendations row (TvProvider preview channels). */
+        @JavascriptInterface
+        public void syncHomeChannels(final String json) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    try { HomeChannels.sync(MainActivity.this, new JSONArray(json)); }
+                    catch (Exception e) { logProblem(MainActivity.this, "HomeChannels bad payload: " + e); }
+                }
+            });
+        }
 
         @JavascriptInterface
         public void exit() {

@@ -29,6 +29,15 @@ struct Playlist: Codable, Identifiable, Hashable {
 }
 
 /// Persistent app settings: the Jellyfin login (kept in the Keychain) and IPTV playlists.
+///
+/// Phase 4: the Jellyfin session is per profile (Keychain key
+/// `jellyfin.session.<profile>`), so each profile signs in as its own
+/// Jellyfin user and the server-side watched state / resume rows follow
+/// that user. Two profiles signed in as the *same* Jellyfin user still
+/// share the server-side state — that sharing lives on the server, not
+/// in this app, and only a different Jellyfin user separates it. The
+/// legacy shared session is migrated into the current profile once, on
+/// update. The IPTV playlist list stays household-shared on purpose.
 @Observable
 @MainActor
 final class AppStore {
@@ -38,12 +47,32 @@ final class AppStore {
     private static let sessionKey = "jellyfin.session"
     private static let playlistsKey = "iptv.playlists"
 
+    /// The Keychain key for the current profile's Jellyfin session
+    /// (migrating the legacy shared session into it once, if needed).
+    private static func scopedSessionKey(for profile: UUID? = ProfileData.currentId) -> String {
+        ProfileData.scopedSecretKey(sessionKey, profile: profile)
+    }
+
     init() {
-        if let json = Keychain.get(Self.sessionKey), let data = json.data(using: .utf8) {
+        if let json = Keychain.get(Self.scopedSessionKey()), let data = json.data(using: .utf8) {
             session = try? JSONDecoder().decode(JellyfinSession.self, from: data)
         }
         if let data = UserDefaults.standard.data(forKey: Self.playlistsKey) {
             playlists = (try? JSONDecoder().decode([Playlist].self, from: data)) ?? []
+        }
+        // Phase 4: switching profile swaps the Jellyfin login — the
+        // views that build their client from `store.session` rebuild
+        // against the new profile's session (or show the login when
+        // that profile has not signed in yet).
+        NotificationCenter.default.addObserver(forName: ProfileData.didChange, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if let json = Keychain.get(Self.scopedSessionKey()), let data = json.data(using: .utf8) {
+                    session = try? JSONDecoder().decode(JellyfinSession.self, from: data)
+                } else {
+                    session = nil
+                }
+            }
         }
     }
 
@@ -52,7 +81,7 @@ final class AppStore {
         let json = newValue
             .flatMap { try? JSONEncoder().encode($0) }
             .flatMap { String(data: $0, encoding: .utf8) }
-        Keychain.set(json, for: Self.sessionKey)
+        Keychain.set(json, for: Self.scopedSessionKey())
     }
 
     func addPlaylist(name: String, url: URL) {

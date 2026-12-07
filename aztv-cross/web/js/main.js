@@ -22,6 +22,56 @@ AZ.applyTheme = function () {
   document.documentElement.setAttribute('data-theme', t);
 };
 
+/* Phase 4 — Android home-screen recommendations (TvProvider preview
+   channels, published by the native side). Publishes continue-watching
+   (up to 6) + favourite channels (up to 4) as one launcher row; the native
+   side rebuilds the row on every sync and swallows every failure, so a
+   missing permission just means no row. Called on launch and from
+   Settings → شاشة Android الرئيسية. */
+AZ.syncHomeChannels = function () {
+  try {
+    if (AZ.platform !== 'android' || !window.AZNative || !AZNative.syncHomeChannels) return;
+    var items = [];
+    AZ.store.recent().slice(0, 6).forEach(function (e) {
+      var o = e.open || {};
+      if (o.t === 'jf') items.push({ title: e.title, poster: e.poster || '', id: JSON.stringify({ t: 'jf', id: o.id }), kind: 'vod' });
+      else if (o.t === 'x') items.push({ title: e.title, poster: e.poster || '', id: JSON.stringify({ t: 'x', title: e.title, open: o }), kind: 'vod' });
+    });
+    var favs = AZ.store.favs();
+    Object.keys(favs).slice(0, 4).forEach(function (k) {
+      var c = favs[k];
+      items.push({ title: c.name, poster: c.logo || '', id: JSON.stringify({ t: 'ch', id: c.id }), kind: 'channel' });
+    });
+    if (items.length) AZNative.syncHomeChannels(JSON.stringify(items.slice(0, 10)));
+  } catch (e) { }
+};
+
+/* Phase 4 — deep link from a home-screen recommendation: the launcher
+   intent carries aztv://play/<json> and the native side hands the JSON here.
+   {t:'ch', id} = live channel, {t:'jf', id} = Jellyfin item,
+   {t:'x', open, title} = Xtream VOD entry. */
+AZ.openChannel = function (ref) {
+  try {
+    var o = typeof ref === 'string' ? JSON.parse(ref) : ref;
+    if (!o || !o.t) return;
+    if (o.t === 'ch') {
+      AZ.channels.load().then(function (d) {
+        var ch = null;
+        for (var i = 0; i < d.channels.length; i++) if (d.channels[i].id === o.id) { ch = d.channels[i]; break; }
+        if (ch) AZ.player.play({ url: ch.url, title: ch.name, sub: ch.group, live: true, list: d.channels, index: d.channels.indexOf(ch) });
+        else AZ.toast('القناة غير موجودة في اشتراكك الحالي');
+      }).catch(function () { });
+    } else if (o.t === 'jf') {
+      if (!AZ.store.jellyfin()) { AZ.toast('سيرفر Jellyfin غير مضاف'); return; }
+      AZ.jf.item(o.id).then(function (it) {
+        playEntry({ key: 'jf:' + it.Id, title: it.Name, sub: '', poster: AZ.jf.image(it.Id, 'Primary', 480), open: { t: 'jf', id: it.Id } }, 0);
+      }).catch(function () { AZ.toast('تعذر فتح العنصر من Jellyfin'); });
+    } else if (o.t === 'x') {
+      playEntry({ key: 'x:' + (o.open && o.open.id), title: o.title || '', sub: '', poster: '', open: o.open }, 0);
+    }
+  } catch (e) { }
+};
+
 /* Phase 3: Ambient Mode — after 90 s idle, a quiet slideshow of your
    posters/backdrops with the clock. Any key or pointer movement stops it. */
 AZ.ambient = (function () {
@@ -83,6 +133,9 @@ AZ.ambient = (function () {
   var startTab = 'home';
   try { startTab = sessionStorage.getItem('aztv.tab') || (AZ.store.accounts().length || AZ.store.playlists().length || AZ.store.jellyfin() ? 'home' : 'settings'); } catch (e) { }
   AZ.ui.init(AZ.main.tabs(), startTab);
+  /* Phase 4: publish the launcher recommendations row on Android (no-op
+     everywhere else — the native bridge only exists there). */
+  setTimeout(function () { try { AZ.syncHomeChannels(); } catch (e) { } }, 3000);
   /* Home opens on its hero Play button (the default focus); every other tab
      keeps the tab bar focused, as before. Runs after ui.init's own timeout. */
   setTimeout(function () {

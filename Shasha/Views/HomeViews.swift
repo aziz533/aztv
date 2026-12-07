@@ -139,33 +139,45 @@ struct CachedTitle: Codable {
     }
 }
 
-/// The last good home: Trakt shelves + TMDb list rows, saved after every
-/// successful refresh and shown at once on the next cold launch while
-/// the network catches up. Jellyfin library rows are NOT in here
-/// (JellyfinItem is Decodable only) — they load from the server as
-/// before, so a cached home never shows stale library posters.
+/// The last good home: Trakt shelves + TMDb list rows + Jellyfin
+/// resume and library rows, saved after every successful refresh and
+/// shown at once on the next cold launch while the network catches
+/// up. Phase 4: `JellyfinItem` is `Codable` now, so the Jellyfin rows
+/// are in here too (Phase 3 could not store them). Tapping a cached
+/// title still resolves the live item from the server, exactly like a
+/// fresh load. The snapshot is per profile (see `ProfileData`), so a
+/// profile switch shows that profile's home, not the household's.
 struct HomeSnapshot: Codable {
     var continueWatching: [CachedTitle] = []
     var upNext: [CachedTitle] = []
     var upcoming: [CachedTitle] = []
     var watchlist: [CachedTitle] = []
     var tmdbRows: [String: [CachedTitle]] = [:]
+    /// Phase 4: the server's "resume" row and the visible library
+    /// rows, as the server returned them.
+    var jellyfinResume: [JellyfinItem] = []
+    var jellyfinRows: [String: [JellyfinItem]] = [:]
     var savedAt = Date()
 
     init(continueWatching: [NotedTitle], upNext: [NotedTitle], upcoming: [NotedTitle],
-         watchlist: [NotedTitle], tmdbRows: [String: [NotedTitle]]) {
+         watchlist: [NotedTitle], tmdbRows: [String: [NotedTitle]],
+         jellyfinResume: [JellyfinItem] = [], jellyfinRows: [String: [JellyfinItem]] = [:]) {
         self.continueWatching = continueWatching.map(CachedTitle.init)
         self.upNext = upNext.map(CachedTitle.init)
         self.upcoming = upcoming.map(CachedTitle.init)
         self.watchlist = watchlist.map(CachedTitle.init)
         self.tmdbRows = tmdbRows.mapValues { $0.map(CachedTitle.init) }
+        self.jellyfinResume = jellyfinResume
+        self.jellyfinRows = jellyfinRows
     }
 
-    private static let key = "home.snapshot.v1"
+    /// Phase 4: the snapshot key is per profile.
+    private static var key: String { ProfileData.scopedKey("home.snapshot.v1") }
 
     var isEmpty: Bool {
         continueWatching.isEmpty && upNext.isEmpty && upcoming.isEmpty && watchlist.isEmpty
             && tmdbRows.values.allSatisfy(\.isEmpty)
+            && jellyfinResume.isEmpty && jellyfinRows.values.allSatisfy(\.isEmpty)
     }
 
     static func load() -> HomeSnapshot? {
@@ -444,17 +456,18 @@ struct JellyfinHomeView: View {
     }
 
     private func load() async {
-        // Cache-first home (Phase 3, from Nuvio): show the last good
-        // home at once, then refresh it from the network below. Only
-        // the Trakt/TMDb shelves are cached — Jellyfin library rows
-        // still come from the server, because JellyfinItem is not
-        // Codable and caching it would mean re-implementing the model.
+        // Cache-first home (Phase 3, from Nuvio; Phase 4: the Jellyfin
+        // resume and library rows are cached too, now that
+        // JellyfinItem is Codable): show the last good home at once,
+        // then refresh it from the network below.
         if let snap = HomeSnapshot.load() {
             traktContinue = snap.continueWatching.map(\.noted)
             traktUpNext = snap.upNext.map(\.noted)
             traktUpcoming = snap.upcoming.map(\.noted)
             traktWatchlist = snap.watchlist.map(\.noted)
             tmdbRows = snap.tmdbRows.mapValues { $0.map(\.noted) }
+            resume = snap.jellyfinResume
+            rowItems = snap.jellyfinRows
             loaded = true
         }
         do {
@@ -504,7 +517,8 @@ struct JellyfinHomeView: View {
             }
             // Keep this good home for the next cold launch (cache-first).
             HomeSnapshot(continueWatching: traktContinue, upNext: traktUpNext, upcoming: traktUpcoming,
-                         watchlist: traktWatchlist, tmdbRows: tmdbRows).save()
+                         watchlist: traktWatchlist, tmdbRows: tmdbRows,
+                         jellyfinResume: resume, jellyfinRows: rowItems).save()
         } catch JellyfinError.unauthorized {
             store.setSession(nil)
         } catch {

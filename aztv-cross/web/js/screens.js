@@ -54,6 +54,7 @@ function heroFromRecent(e, onClose) {
   return {
     title: e.title, sub: e.sub || '', plot: '', image: e.poster || '', palette: AZ.paletteFor(e.title),
     progress: e.dur ? e.pos / e.dur : 0, pos: e.pos || 0, dur: e.dur || 0, live: false,
+    jfId: e.open && e.open.t === 'jf' ? e.open.id : null,
     play: function (fromStart) { playEntry(e, fromStart, onClose); }
   };
 }
@@ -70,6 +71,7 @@ function heroFromJellyfin(it, onClose) {
   return {
     title: name, sub: sub, plot: it.Overview || '', image: AZ.jf.image(backdropId, 'Backdrop', 1080),
     palette: AZ.paletteFor(name), progress: prog, pos: pos, dur: dur, live: false,
+    jfId: it.Id,
     play: function (fromStart) { playEntry(entry, fromStart, onClose); }
   };
 }
@@ -181,6 +183,46 @@ AZ.screens.homeRows = function () {
 AZ.screens.home = function () {
   var root, heroNode = null, heroImage = '', heroPalette = null, focusTimer = null;
   var heroTimer = null, heroCands = [], heroIdx = 0, heroHost = null;
+  var trailerTimer = null, trailerFor = null;
+  /* Phase 4 — silent hero trailer from Jellyfin local trailers (a trailer
+     file stored next to the movie on the server). Starts muted, 2.5 s after
+     the hero appears, only while this hero is still showing and nothing is
+     playing. No trailer on the server → the Ken Burns photo stays. */
+  function stopTrailer() {
+    if (trailerTimer) { clearTimeout(trailerTimer); trailerTimer = null; }
+    trailerFor = null;
+    if (heroNode) {
+      var v = $('.hero-trailer', heroNode);
+      if (v) {
+        try { v.pause(); } catch (e) { }
+        v.removeAttribute('src'); v.classList.remove('on');
+        v.onerror = null;
+      }
+      heroNode.classList.remove('trailer-on');
+    }
+  }
+  function maybeTrailer(hero) {
+    stopTrailer();
+    var s = AZ.store.settings();
+    if (!s.heroTrailer || !hero.jfId || !AZ.jf || !AZ.jf.localTrailers) return;
+    if (window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    trailerFor = hero.jfId;
+    AZ.jf.localTrailers(hero.jfId).then(function (list) {
+      if (!list || !list.length || trailerFor !== hero.jfId || !heroNode || !document.contains(heroNode)) return;
+      var v = $('.hero-trailer', heroNode);
+      if (!v) return;
+      trailerTimer = setTimeout(function () {
+        if (trailerFor !== hero.jfId || !heroNode || !document.contains(heroNode) || AZ.player.isOpen()) return;
+        v.src = AZ.jf.streamUrl(list[0].Id);
+        v.onerror = function () { v.classList.remove('on'); if (heroNode) heroNode.classList.remove('trailer-on'); };
+        v.load();
+        var p = v.play();
+        if (p && p.catch) p.catch(function () { });
+        v.classList.add('on');
+        heroNode.classList.add('trailer-on');
+      }, 2500);
+    }).catch(function () { });
+  }
   /* Live hero: append "الآن: X • التالي: Y" from the EPG when the provider
      has one; silently does nothing when it does not. */
   function enrichLiveHero(content, hero) {
@@ -205,6 +247,7 @@ AZ.screens.home = function () {
     heroNode = renderHero(heroCands[heroIdx]);
     heroHost.appendChild(heroNode);
     heroImage = heroCands[heroIdx].image; heroPalette = heroCands[heroIdx].palette;
+    maybeTrailer(heroCands[heroIdx]);
     if (wasHeroFocus) { var pb = $('.hero-play', heroNode); if (pb) AZ.nav.focus(pb); }
   }
   /* Swap the hero backdrop (image loads first, so there is never a black frame;
@@ -233,6 +276,10 @@ AZ.screens.home = function () {
     var bg = el('div.hero-bg.ph');
     bg.style.backgroundColor = hero.palette[0];
     node.appendChild(bg);
+    /* Phase 4: muted trailer layer (Jellyfin local trailers only). It sits
+       above the photo and fades in when a trailer starts; the photo stays
+       as the fallback underneath. */
+    node.appendChild(el('video.hero-trailer', { muted: true, loop: true, playsinline: true, preload: 'none' }));
     node.appendChild(el('div.scrim-dim'));
     node.appendChild(el('div.scrim-side'));
     node.appendChild(el('div.scrim-bottom'));
@@ -270,6 +317,7 @@ AZ.screens.home = function () {
     return node;
   }
   function build(focusHero) {
+    stopTrailer();
     heroNode = null; heroImage = ''; heroPalette = null; heroCands = []; heroIdx = 0;
     clearTimeout(focusTimer);
     if (heroTimer) { clearInterval(heroTimer); heroTimer = null; }
@@ -291,6 +339,7 @@ AZ.screens.home = function () {
       heroNode = renderHero(hero);
       heroHost.appendChild(heroNode);
       heroImage = hero.image; heroPalette = hero.palette;
+      maybeTrailer(hero);
       any = true;
       /* The Play button is the default focus when the home screen is first
          rendered. onResume (pop) and the player's onClose deliberately pass
@@ -390,6 +439,7 @@ AZ.screens.home = function () {
           heroNode = renderHero(h);
           heroHost.appendChild(heroNode);
           heroImage = h.image; heroPalette = h.palette;
+          maybeTrailer(h);
         }
       }).catch(function () { });
       any = true;
@@ -404,7 +454,7 @@ AZ.screens.home = function () {
   return {
     render: function (n) { root = n; build(true); },
     onResume: function () { build(false); },
-    destroy: function () { if (heroTimer) { clearInterval(heroTimer); heroTimer = null; } clearTimeout(focusTimer); }
+    destroy: function () { stopTrailer(); if (heroTimer) { clearInterval(heroTimer); heroTimer = null; } clearTimeout(focusTimer); }
   };
 };
 
@@ -528,10 +578,11 @@ AZ.screens.epg = function () {
 /* ---------------- Live channels ---------------- */
 AZ.screens.channels = function () {
   var root, data, current = null, favMode = false, catTimer, dualPick = null, dualMode = false;
-  var mvMode = false, mvSel = [];   /* Phase 3 multiview: up to 4 picked channels */
+  var mvMode = false, mvSel = [];   /* Phase 3 multiview: up to 4 picked channels; Phase 4: capped by safeMvCount() */
+  function mvMax() { return (AZ.player.safeMvCount ? AZ.player.safeMvCount().max : 4); }
   function mvLabel() {
     var b = $('.mv-btn', root);
-    if (b) b.textContent = mvMode ? ('✕ إلغاء العرض المتعدد' + (mvSel.length ? ' (' + mvSel.length + '/4)' : '')) : '▦ عرض متعدد';
+    if (b) b.textContent = mvMode ? ('✕ إلغاء العرض المتعدد' + (mvSel.length ? ' (' + mvSel.length + '/' + mvMax() + ')' : '')) : '▦ عرض متعدد';
     var s = $('.mv-start', root);
     if (s) s.style.display = mvMode && mvSel.length >= 2 ? '' : 'none';
   }
@@ -564,7 +615,7 @@ AZ.screens.channels = function () {
         if (mvMode) {
           var at = mvSel.indexOf(ch);
           if (at >= 0) { mvSel.splice(at, 1); this.classList.remove('mv-sel'); }
-          else if (mvSel.length >= 4) { AZ.toast('العرض المتعدد حتى 4 قنوات'); return; }
+          else if (mvSel.length >= mvMax()) { AZ.toast('هذا الجهاز يعرض ' + mvMax() + ' قنوات معاً بأمان'); return; }
           else { mvSel.push(ch); this.classList.add('mv-sel'); }
           mvLabel();
           return;
@@ -604,7 +655,7 @@ AZ.screens.channels = function () {
     cats.appendChild(el('div.cat.f.mv-btn', { tabindex: -1, text: '▦ عرض متعدد', onclick: function () {
       mvMode = !mvMode;
       if (!mvMode) { mvSel = []; $all('.ch.mv-sel', root).forEach(function (n) { n.classList.remove('mv-sel'); }); }
-      if (mvMode) AZ.toast('اختر حتى 4 قنوات، ثم اضغط «ابدأ العرض المتعدد»', 5000);
+      if (mvMode) AZ.toast('اختر حتى ' + mvMax() + ' قنوات، ثم اضغط «ابدأ العرض المتعدد»', 5000);
       mvLabel();
     } }));
     cats.appendChild(el('div.cat.f.mv-start', { tabindex: -1, text: '▶ ابدأ العرض المتعدد', onclick: function () {
@@ -1035,6 +1086,10 @@ AZ.screens.settings = function () {
           status.textContent = 'جارِ التحقق…';
           AZ.xtream.login(acc).then(function (info) {
             if (!acc.name) acc.name = s.replace(/^https?:\/\//, '');
+            /* Phase 4: keep the provider's connection limit — multiview
+               never starts more simultaneous streams than it allows. */
+            var mc = Number(info.maxConnections);
+            acc.maxConnections = mc > 0 ? mc : null;
             var list = AZ.store.accounts(); list.push(acc); AZ.store.saveAccounts(list);
             AZ.toast('تمت إضافة الاشتراك' + (info.expires ? ' — ينتهي ' + info.expires.toLocaleDateString('ar') : ''), 4000);
             close(); changed();
@@ -1174,18 +1229,26 @@ AZ.screens.settings = function () {
     appearance.push(line('حركة الخلفية: ' + (s.heroMotion ? 'مفعّلة' : 'مطفأة'), 'تقريب بطيء (Ken Burns) على صورة Hero — أطفئها إن أزعجتك الحركة', function () {
       s.heroMotion = !s.heroMotion; AZ.store.saveSettings(s); build();
     }));
+    appearance.push(line('تريلر Hero: ' + (s.heroTrailer ? 'مفعّل' : 'مطفأ'), 'تريلر صامت بعد ثانيتين — فقط للعناوين التي لها تريلر محلي على سيرفر Jellyfin، وإلا تبقى صورة Ken Burns', function () {
+      s.heroTrailer = !s.heroTrailer; AZ.store.saveSettings(s); build();
+    }));
     appearance.push(line('الوضع المحيطي: ' + (s.ambient ? 'مفعّل' : 'مطفأ'), 'بعد 90 ثانية بلا استخدام، يعرض التلفزيون شرائح هادئة من بوستراتك مع الساعة — أي زر يوقفه', function () {
       s.ambient = !s.ambient; AZ.store.saveSettings(s); build();
     }));
-    appearance.push(line('تخطي المقدمة: ' + (s.skipIntro ? 'مفعّل' : 'مطفأ'), 'أثناء المشاهدة: الزر الأخضر يتخطى المقدمة، والأصفر يتخطى النهاية', function () {
+    appearance.push(line('تخطي المقدمة: ' + (s.skipIntro ? 'مفعّل' : 'مطفأ'), 'أثناء المشاهدة: الزر الأخضر يتخطى المقدمة (من فصول Jellyfin إن وُجدت، وإلا قفزة 1:25)، والأصفر يتخطى النهاية', function () {
       s.skipIntro = !s.skipIntro; AZ.store.saveSettings(s); build();
     }));
     scroll.appendChild(section('المظهر والخلفية', appearance));
-    /* Phase 3 — share setup as a code (Strand-style Share Setup, text-based:
-       no QR library is bundled, so the code is shown as text to type on the
-       other device). The code contains your server passwords — never share it. */
-    function exportCode() {
-      var data = { accounts: AZ.store.accounts(), playlists: AZ.store.playlists(), jellyfin: AZ.store.jellyfin(), settings: AZ.store.settings() };
+    /* Phase 3 — share setup as a code (Strand-style Share Setup, text-based).
+       Phase 4: the same code is also drawn as a QR (pure-JS encoder in
+       qr.js, no library). A QR holds at most 271 bytes, so a full setup code
+       often does not fit — then the QR carries the accounts-only code and
+       says so; the full text code is always shown below it. The code
+       contains your server passwords — never share it. */
+    function exportCode(minimal) {
+      var data = minimal
+        ? { accounts: AZ.store.accounts(), playlists: AZ.store.playlists(), jellyfin: AZ.store.jellyfin() }
+        : { accounts: AZ.store.accounts(), playlists: AZ.store.playlists(), jellyfin: AZ.store.jellyfin(), settings: AZ.store.settings() };
       try { return btoa(unescape(encodeURIComponent(JSON.stringify(data)))); } catch (e) { return ''; }
     }
     function importCode(code) {
@@ -1201,6 +1264,25 @@ AZ.screens.settings = function () {
         AZ.ui.modal(function (box, close) {
           box.appendChild(el('h2', { text: 'رمز الإعداد' }));
           box.appendChild(el('p.muted', { style: { fontSize: '1.9rem', color: '#e6332a' }, text: '⚠ الرمز فيه كلمات مرور سيرفراتك — لا ترسله لأحد، واستخدمه على أجهزتك فقط.' }));
+          /* QR of the code (Phase 4): full code when it fits, otherwise the
+             accounts-only code; if even that is too long, text only. */
+          var qrText = null, qrNote = '';
+          if (AZ.qr && AZ.qr.fits(code)) { qrText = code; qrNote = 'امسح الرمز بهاتفك لنسخ الإعداد كاملاً'; }
+          else {
+            var mini = exportCode(true);
+            if (AZ.qr && AZ.qr.fits(mini)) { qrText = mini; qrNote = 'الرمز يحمل الحسابات فقط (الإعداد الكامل أطول من سعة QR) — امسحه لنسخ الحسابات'; }
+          }
+          if (qrText) {
+            var cv = document.createElement('canvas');
+            cv.width = 360; cv.height = 360;
+            cv.style.cssText = 'width:36rem;height:36rem;background:#fff;padding:1rem;border-radius:1rem;display:block;margin:0 auto 1rem;';
+            if (AZ.qr.draw(cv, qrText)) {
+              box.appendChild(cv);
+              box.appendChild(el('div.muted', { style: { fontSize: '1.9rem', textAlign: 'center', marginBottom: '1.6rem' }, text: qrNote }));
+            }
+          } else {
+            box.appendChild(el('div.muted', { style: { fontSize: '1.9rem', marginBottom: '1.6rem' }, text: 'الرمز طويل جداً لعرضه كـ QR — انسخ النص أدناه.' }));
+          }
           box.appendChild(el('pre', { dir: 'ltr', style: { whiteSpace: 'pre-wrap', wordBreak: 'break-all', fontSize: '1.7rem', lineHeight: 1.4, background: 'rgba(0,0,0,.4)', padding: '1.6rem', borderRadius: '1rem', maxHeight: '40rem', overflow: 'hidden' }, text: code }));
           box.appendChild(el('div.btn.f', { tabindex: -1, text: 'إغلاق', onclick: close }));
         });
@@ -1228,6 +1310,16 @@ AZ.screens.settings = function () {
     scroll.appendChild(section('دليل البرامج', [
       line('فتح دليل البرامج', 'الآن والتالي لكل قناة، مع بحث في العناوين والأوصاف', function () { AZ.ui.push(AZ.screens.epg()); })
     ]));
+    /* Phase 4 — Android home-screen recommendations (TvProvider preview
+       channels). Android only: webOS and browsers have no launcher row. */
+    if (AZ.platform === 'android') {
+      scroll.appendChild(section('شاشة Android الرئيسية', [
+        line('مزامنة التوصيات الآن', 'ينشر «متابعة المشاهدة» والمفضلة كصف على شاشة Android الرئيسية — يحتاج إذن WRITE_EPG_DATA', function () {
+          if (AZ.syncHomeChannels) AZ.syncHomeChannels();
+          AZ.toast('تمت المزامنة — قد تحتاج الشاشة الرئيسية بعض الوقت لإظهار الصف', 5000);
+        })
+      ]));
+    }
     scroll.appendChild(section('Trakt', AZ.trakt.settingsBox(build)));
     var about = [el('p.muted', { style: { margin: 0, fontSize: '2.1rem' },
       text: 'AZ TV ' + AZ.version + ' — مشغل فقط، لا يحتوي على أي قنوات أو محتوى. حساباتك تُحفظ على هذه الشاشة فقط ولا تُرسل لأي جهة.' })];

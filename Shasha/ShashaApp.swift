@@ -8,9 +8,13 @@ struct ShashaApp: App {
 
     init() {
         SettingsImport.run()  // before the stores read their saved accounts
+        // Phase 4: profiles FIRST — ProfileStore activates the current
+        // profile (and runs the one-time legacy migration) before
+        // AppStore/IPTVStore read their per-profile keys, so their
+        // first read already uses the right namespace.
+        _profiles = State(initialValue: ProfileStore())
         _store = State(initialValue: AppStore())
         _iptv = State(initialValue: IPTVStore())
-        _profiles = State(initialValue: ProfileStore())
         PlaybackSettings.configureAudioSession()
     }
 
@@ -150,6 +154,12 @@ struct RootView: View {
         .task { await TraktService.shared.loadWatched() }
         // Phase 3 Top Shelf: keep the "continue watching" cache fresh.
         .task { await TopShelfData.refresh() }
+        // Phase 4: a profile switch swaps the "continue watching"
+        // list, so rebuild the Top Shelf cache for the new profile
+        // (Trakt and the Jellyfin session reload themselves).
+        .onReceive(NotificationCenter.default.publisher(for: ProfileData.didChange)) { _ in
+            Task { await TopShelfData.refresh() }
+        }
         #if DEBUG
         .fullScreen(isPresented: $debugCover) { Text("اختبار النافذة").font(.largeTitle) }
         .fullScreen(isPresented: .constant(UserDefaults.standard.bool(forKey: "debugCards"))) { DebugSourceCards() }

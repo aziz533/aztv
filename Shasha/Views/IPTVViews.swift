@@ -142,20 +142,24 @@ struct ChannelGridView: View {
         return iptv.byGroup[route.playlistId]?[group] ?? []
     }
 
-    /// The Xtream account for this playlist, or nil for a plain M3U
-    /// list (which has no EPG — the guide UI stays hidden, not broken).
-    private var account: XtreamAccount? {
-        store.playlists.first { $0.id == route.playlistId }?.xtreamAccount
+    /// The guide source for this playlist: Xtream's short EPG, or the
+    /// XMLTV file a plain M3U list points to (Phase 4). Nil for a plain
+    /// M3U list with no guide — the guide UI stays hidden, not broken.
+    private var epgSource: EPGSource? {
+        let playlist = store.playlists.first { $0.id == route.playlistId }
+        if let account = playlist?.xtreamAccount { return .xtream(account) }
+        if let url = iptv.xmltvURLs[route.playlistId] { return .xmltv(playlistId: route.playlistId, url: url) }
+        return nil
     }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
                 SectionTitle(text: route.group ?? "كل القنوات", size: 56)
-                if let account {
-                    NowNextRow(account: account, channels: channels)
+                if let source = epgSource {
+                    NowNextRow(source: source, channels: channels)
                     NavigationLink {
-                        EPGGuideView(account: account, channels: channels)
+                        EPGGuideView(source: source, channels: channels)
                     } label: {
                         Label("دليل البرامج", systemImage: "list.bullet.rectangle")
                     }
@@ -175,7 +179,7 @@ struct ChannelGridView: View {
 /// show a quiet note, and if NO channel has a guide the whole strip
 /// hides itself — never an empty screen, never a hard error.
 struct NowNextRow: View {
-    let account: XtreamAccount
+    let source: EPGSource
     let channels: [Channel]
     @State private var entries: [String: (now: EPGProgram?, next: EPGProgram?)] = [:]
     @State private var loaded = false
@@ -189,7 +193,7 @@ struct NowNextRow: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(spacing: 16) {
                         ForEach(channels.prefix(12)) { channel in
-                            NowNextCard(channel: channel, entry: entries[channel.id].flatMap { $0 })
+                            NowNextCard(channel: channel, entry: entries[channel.id].flatMap { $0 }, source: source)
                         }
                     }
                 }
@@ -202,7 +206,7 @@ struct NowNextRow: View {
     private func load() async {
         await withTaskGroup(of: (String, (EPGProgram?, EPGProgram?)).self) { group in
             for channel in channels.prefix(12) {
-                group.addTask { (channel.id, await EPGService.shared.nowNext(account: account, channel: channel)) }
+                group.addTask { (channel.id, await source.nowNext(channel: channel)) }
             }
             for await (id, pair) in group { entries[id] = pair }
         }
@@ -213,6 +217,7 @@ struct NowNextRow: View {
 struct NowNextCard: View {
     let channel: Channel
     let entry: (now: EPGProgram?, next: EPGProgram?)?
+    let source: EPGSource
 
     var body: some View {
         Button {
@@ -245,7 +250,7 @@ struct NowNextCard: View {
         }
         .cardButtonStyle()
         .contextMenu {
-            if let now = entry?.now, let url = EPGService.catchupURL(channel: channel, program: now) {
+            if let now = entry?.now, let url = source.catchupURL(channel: channel, program: now) {
                 Button {
                     Player.play(url: url, title: channel.name, subtitle: "من البداية — \(now.title)")
                 } label: {
@@ -257,11 +262,11 @@ struct NowNextCard: View {
 }
 
 /// The full guide: pick a channel, pick a day, read the programmes.
-/// Search reads titles AND descriptions. Data comes only from the
-/// provider's short EPG (today's listings); a future day with no data
-/// says so plainly instead of pretending to be empty.
+/// Search reads titles AND descriptions. Xtream data covers today
+/// only; an XMLTV guide usually covers several days, so "tomorrow"
+/// is a real day there and the empty-day message says so.
 struct EPGGuideView: View {
-    let account: XtreamAccount
+    let source: EPGSource
     let channels: [Channel]
     @State private var selected: Channel?
     @State private var programs: [EPGProgram] = []
@@ -303,7 +308,7 @@ struct EPGGuideView: View {
                     dayPicker
                     programmesSection
                 }
-                Text("«من البداية» يعمل إن كان مزودك يدعم الأرشيف (Timeshift)؛ وإلا يبدأ البث المباشر من اللحظة الحالية.")
+                Text(source.guideNote)
                     .font(.caption).foregroundStyle(.secondary)
             }
             .padding(.vertical, 30)
@@ -350,14 +355,16 @@ struct EPGGuideView: View {
                                     message: "مزودك لا يرسل دليل برامج لهذه القناة. جرّب قناة أخرى، أو شاهدها مباشرة من شبكة القنوات.")
                     } else if dayOffset > 0 {
                         MessageView(icon: "calendar", title: "لا توجد برامج في \(dayLabel)",
-                                    message: "الدليل الذي يرسله مزودك يغطي اليوم فقط. اختر «اليوم» لعرض البرامج.")
+                                    message: source.coversOnlyToday
+                                        ? "الدليل الذي يرسله مزودك يغطي اليوم فقط. اختر «اليوم» لعرض البرامج."
+                                        : "لا توجد برامج في هذا اليوم ضمن الدليل الذي أرسله مزودك.")
                     }
                 } else {
                     VStack(alignment: .leading, spacing: 14) {
                         Text("\(channel.name) — \(dayLabel)")
                             .font(.title2).bold()
                         ForEach(dayPrograms) { program in
-                            EPGProgramRow(channel: channel, program: program)
+                            EPGProgramRow(channel: channel, program: program, source: source)
                         }
                     }
                 }
@@ -377,7 +384,7 @@ struct EPGGuideView: View {
                     Text("\(results.count) نتيجة")
                         .font(.title2).bold()
                     ForEach(results, id: \.program.id) { hit in
-                        EPGProgramRow(channel: hit.channel, program: hit.program)
+                        EPGProgramRow(channel: hit.channel, program: hit.program, source: source)
                     }
                 }
             }
@@ -388,7 +395,7 @@ struct EPGGuideView: View {
         guard let channel = selected else { return }
         loading = true
         defer { loading = false; loadedOnce = true }
-        programs = await EPGService.shared.programs(account: account, channel: channel)
+        programs = await source.programs(channel: channel)
     }
 
     private func runSearch() async {
@@ -397,17 +404,19 @@ struct EPGGuideView: View {
         try? await Task.sleep(for: .milliseconds(500))
         guard !Task.isCancelled else { return }
         searching = true
-        results = await EPGService.shared.search(account: account, channels: channels, query: term)
+        results = await source.search(channels: channels, query: term)
         searching = false
     }
 }
 
 /// One programme: time, title, description, progress when live, and
 /// "play live" / "from the beginning" (the latter only when the
-/// programme has started — the catch-up URL needs a start time).
+/// programme has started AND the source offers an archive for this
+/// channel — see `EPGSource.catchupURL`).
 struct EPGProgramRow: View {
     let channel: Channel
     let program: EPGProgram
+    let source: EPGSource
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -432,7 +441,7 @@ struct EPGProgramRow: View {
                 } label: {
                     Label("تشغيل مباشر", systemImage: "play.fill")
                 }
-                if let url = EPGService.catchupURL(channel: channel, program: program) {
+                if let url = source.catchupURL(channel: channel, program: program) {
                     Button {
                         Player.play(url: url, title: channel.name, subtitle: "من البداية — \(program.title)")
                     } label: {

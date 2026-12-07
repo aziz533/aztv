@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - Models
 
-struct JellyfinUserData: Decodable, Hashable {
+struct JellyfinUserData: Codable, Hashable {
     var playbackPositionTicks: Int64?
     var played: Bool?
     var unplayedItemCount: Int?
@@ -14,7 +14,7 @@ struct JellyfinUserData: Decodable, Hashable {
     }
 }
 
-struct MediaStream: Decodable, Hashable {
+struct MediaStream: Codable, Hashable {
     let type: String?
     let codec: String?
     let width: Int?
@@ -75,7 +75,7 @@ enum QualityInfo {
     }
 }
 
-struct MediaSource: Decodable, Identifiable, Hashable {
+struct MediaSource: Codable, Identifiable, Hashable {
     let id: String
     let name: String?
     let size: Int64?
@@ -113,7 +113,11 @@ struct PlaybackPlan {
     }
 }
 
-struct JellyfinItem: Decodable, Identifiable, Hashable {
+/// Phase 4: `Codable`, not just `Decodable` — the cache-first home
+/// can now store the Jellyfin resume rows and library rows too
+/// (Phase 3 could not, and said so). Encoding uses the same
+/// `CodingKeys`, so the JSON the server sends round-trips unchanged.
+struct JellyfinItem: Codable, Identifiable, Hashable {
     let id: String
     let name: String
     let type: String?
@@ -396,6 +400,24 @@ struct JellyfinClient: Hashable {
         ])
         if !r.items.isEmpty { return r.items }
         return try await items(in: library, start: 0, limit: limit, sortBy: "SortName", ascending: true).items
+    }
+
+    /// Local trailer files stored next to the title on the server
+    /// (files named `trailer.*` in the title's folder). Phase 4: the
+    /// first real, playable trailer source — see `TrailerSource`.
+    /// Returns [] when the server has no local trailer, or when an
+    /// older server does not offer this endpoint at all. The endpoint
+    /// answers with a bare array; a wrapped `{Items: [...]}` answer is
+    /// accepted too, so a server variation does not break it.
+    func localTrailers(for item: JellyfinItem) async -> [JellyfinItem] {
+        if let items: [JellyfinItem] = try? await get("Users/\(session.userId)/Items/\(item.id)/LocalTrailers") {
+            return items
+        }
+        struct Wrapped: Decodable { let Items: [JellyfinItem]? }
+        if let wrapped: Wrapped = try? await get("Users/\(session.userId)/Items/\(item.id)/LocalTrailers") {
+            return wrapped.Items ?? []
+        }
+        return []
     }
 
     /// Every copy of a title the server can play (quality versions).

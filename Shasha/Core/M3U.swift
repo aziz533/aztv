@@ -7,10 +7,32 @@ struct Channel: Identifiable, Hashable, Sendable {
     let logo: URL?
     let group: String
     let url: URL
+    /// XMLTV channel id from the playlist's `tvg-id` (nil for Xtream
+    /// channels, which use the short EPG instead). Phase 4.
+    let tvgId: String? = nil
+    /// Catch-up template from the playlist's `catchup-source`
+    /// (e.g. "...?utc={utc}&lutc={lutc}"); nil = no archive info.
+    /// Phase 4: only channels that carry this get a "from the
+    /// beginning" button — the rest honestly get none.
+    let catchupSource: String? = nil
 }
 
 enum M3UParser {
     static let ungrouped = "بدون تصنيف"
+
+    /// The XMLTV guide a playlist points to: the `#EXTM3U` header's
+    /// `x-tvg-url` (or plain `tvg-url`) attribute. Nil = the playlist
+    /// carries no guide, so the guide UI stays hidden (Phase 4).
+    static func guideURL(in text: String) -> URL? {
+        // The header is always the first line; do not split a
+        // multi-megabyte playlist just to find it.
+        let firstLine = text.prefix(while: { $0 != "\n" && $0 != "\r" })
+        let line = String(firstLine).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard line.hasPrefix("#EXTM3U") else { return nil }
+        let raw = attribute("x-tvg-url", in: line) ?? attribute("tvg-url", in: line)
+        guard let raw, let url = URL(string: raw), url.scheme != nil else { return nil }
+        return url
+    }
 
     static func parse(_ data: Data, idPrefix: String = "") -> [Channel] {
         let text = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
@@ -22,6 +44,8 @@ enum M3UParser {
         var name: String?
         var logo: URL?
         var group: String?
+        var tvgId: String?
+        var catchupSource: String?
 
         text.enumerateLines { rawLine, _ in
             let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -30,14 +54,17 @@ enum M3UParser {
                 name = displayName(in: line)
                 logo = attribute("tvg-logo", in: line).flatMap { URL(string: $0) }
                 group = attribute("group-title", in: line)
+                tvgId = attribute("tvg-id", in: line)
+                catchupSource = attribute("catchup-source", in: line)
                 if name?.isEmpty ?? true { name = attribute("tvg-name", in: line) }
             } else if line.hasPrefix("#EXTGRP:") {
                 group = String(line.dropFirst("#EXTGRP:".count)).trimmingCharacters(in: .whitespaces)
             } else if !line.hasPrefix("#"), let url = URL(string: line), url.scheme != nil {
                 let finalGroup = (group?.isEmpty ?? true) ? ungrouped : group!
                 channels.append(Channel(id: "\(idPrefix)\(channels.count)", name: name ?? url.lastPathComponent,
-                                        logo: logo, group: finalGroup, url: url))
-                name = nil; logo = nil; group = nil
+                                        logo: logo, group: finalGroup, url: url,
+                                        tvgId: tvgId, catchupSource: catchupSource))
+                name = nil; logo = nil; group = nil; tvgId = nil; catchupSource = nil
             }
         }
         return channels
@@ -96,10 +123,30 @@ final class IPTVStore {
     /// Active multiview (up to 4 channels). Nil = not open.
     var multi: MultiRequest?
 
+    /// The XMLTV guide URL each plain-M3U playlist points to (its
+    /// `#EXTM3U x-tvg-url`), if any. Xtream playlists are not here —
+    /// they use the short EPG. Phase 4.
+    private(set) var xmltvURLs: [UUID: URL] = [:]
+
     /// Favourite channel ids (Phase 3, feeds the "قنواتي المفضلة" home
     /// row). A channel id is "<playlist UUID>-<stream id>", stable
     /// across launches for the same playlist.
-    var favoriteChannelIds: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "az.channels.favorites.v1") ?? [])
+    /// Phase 4: per profile — each profile keeps its own favourites.
+    var favoriteChannelIds: Set<String> = []
+
+    private static var favoritesKey: String { ProfileData.scopedKey("az.channels.favorites.v1") }
+
+    private func loadFavorites() {
+        favoriteChannelIds = Set(UserDefaults.standard.stringArray(forKey: Self.favoritesKey) ?? [])
+    }
+
+    init() {
+        loadFavorites()
+        // Phase 4: switching profile swaps the favourites set.
+        NotificationCenter.default.addObserver(forName: ProfileData.didChange, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.loadFavorites() }
+        }
+    }
 
     func isFavorite(_ channel: Channel) -> Bool { favoriteChannelIds.contains(channel.id) }
 
@@ -109,7 +156,7 @@ final class IPTVStore {
         } else {
             favoriteChannelIds.insert(channel.id)
         }
-        UserDefaults.standard.set(Array(favoriteChannelIds), forKey: "az.channels.favorites.v1")
+        UserDefaults.standard.set(Array(favoriteChannelIds), forKey: Self.favoritesKey)
     }
 
     var allChannels: [Channel] { channels.values.flatMap { $0 } }
@@ -132,6 +179,10 @@ final class IPTVStore {
                 if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
                     throw URLError(.badServerResponse)
                 }
+                // Phase 4: a plain M3U list may point at its XMLTV
+                // guide in the header — remember it for the guide UI.
+                let text = String(data: body, encoding: .utf8) ?? String(decoding: body, as: UTF8.self)
+                xmltvURLs[playlist.id] = M3UParser.guideURL(in: text)
                 source = nil
                 data = body
             }
@@ -168,5 +219,6 @@ final class IPTVStore {
         groups[playlist.id] = nil
         byGroup[playlist.id] = nil
         errors[playlist.id] = nil
+        xmltvURLs[playlist.id] = nil
     }
 }
