@@ -27,7 +27,7 @@ protocol DualStream: AnyObject {
 /// VLC-backed channel.
 @MainActor
 final class VLCDualStream: DualStream {
-    let player = VLCMediaPlayer()
+    let player = VLCMediaPlayer(options: ["--no-snapshot-preview", "--no-osd"])
     private var savedVideoTrack: Int32?
     private let pictureOnly: Bool
 

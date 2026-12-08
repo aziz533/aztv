@@ -143,6 +143,9 @@ enum Keychain {
     }
 
     static func get(_ key: String) -> String? { load()[key] }
+
+    /// Every stored key (used once to rescue orphaned profile logins).
+    static func allKeys() -> [String] { Array(load().keys) }
 }
 #else
 enum Keychain {
@@ -170,6 +173,20 @@ enum Keychain {
         guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
               let data = result as? Data else { return nil }
         return String(data: data, encoding: .utf8)
+    }
+
+    /// Every stored key (used once to rescue orphaned profile logins).
+    static func allKeys() -> [String] {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "shasha",
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll,
+        ]
+        var result: AnyObject?
+        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
+              let items = result as? [[String: Any]] else { return [] }
+        return items.compactMap { $0[kSecAttrAccount as String] as? String }
     }
 }
 #endif

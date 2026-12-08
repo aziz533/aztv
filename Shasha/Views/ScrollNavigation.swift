@@ -40,10 +40,31 @@ extension View {
     func rowFocusSection() -> some View { focusSection() }
 }
 
+/// The live scroll offset, kept in a plain reference type on purpose:
+/// native scrolling updates it on every frame WITHOUT invalidating any
+/// view. (Phase 6 wrote the offset into the screen's @State binding on
+/// every frame, so the whole home screen re-rendered 60+ times a second
+/// while scrolling — that was the heavy, laggy feel.)
+final class ScrollTracker {
+    var y: CGFloat = 0
+    var maxY: CGFloat = .greatestFiniteMagnitude
+    /// Whether the next commanded scroll animates (keys) or not (wheel).
+    var animate = true
+    /// Last commanded target and when its animation ends, so quick
+    /// repeated key presses add up instead of restarting from mid-way.
+    var target: CGFloat = 0
+    var animatingUntil = Date.distantPast
+    var seq: CGFloat = 0
+}
+
 private struct VerticalScrollInput: ViewModifier {
+    /// Used only as a command channel: y = target offset, x = a counter so
+    /// repeating the same target still fires. Native scrolling never
+    /// writes to it, so the screen that owns it is not re-rendered.
     @Binding var point: CGPoint
     var step: CGFloat
     @State private var id = UUID()
+    @State private var tracker = ScrollTracker()
     /// The background NSView, reported back once AppKit creates it.
     @State private var hostView: NSView?
     /// True while this screen is the visible one (not covered by a push/sheet).
@@ -51,7 +72,7 @@ private struct VerticalScrollInput: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .scrollPosition(point: $point)
+            .modifier(ScrollPointBinding(point: $point, tracker: tracker))
             #if os(macOS)
             .background(
                 ScrollCatcherView(id: id, onView: { hostView = $0 }, onKey: handleKey, onWheel: handleWheel)
@@ -69,20 +90,73 @@ private struct VerticalScrollInput: ViewModifier {
             #endif
     }
 
+    private func scroll(to y: CGFloat, animated: Bool) {
+        let target = min(max(0, y), tracker.maxY)
+        tracker.animate = animated
+        tracker.target = target
+        tracker.animatingUntil = animated ? Date().addingTimeInterval(Theme.motionStandard) : .distantPast
+        tracker.seq += 1
+        point = CGPoint(x: tracker.seq, y: target)
+    }
+
     private func handleKey(_ action: ScrollKeyAction) {
+        let base = Date() < tracker.animatingUntil ? tracker.target : tracker.y
         switch action {
-        case .up: point.y = max(0, point.y - step)
-        case .down: point.y += step
-        case .pageUp: point.y = max(0, point.y - step * 2)
-        case .pageDown: point.y += step * 2
-        case .top: point.y = 0
-        case .bottom: point.y = .greatestFiniteMagnitude
+        case .up: scroll(to: base - step, animated: true)
+        case .down: scroll(to: base + step, animated: true)
+        case .pageUp: scroll(to: base - step * 2, animated: true)
+        case .pageDown: scroll(to: base + step * 2, animated: true)
+        case .top: scroll(to: 0, animated: true)
+        case .bottom: scroll(to: tracker.maxY, animated: true)
         }
     }
 
-    /// `dy > 0` = the user scrolled up (show earlier content).
+    /// Fallback only (when no native scroll view can take the wheel):
+    /// `dy > 0` = the user scrolled up. Applied immediately, no animation,
+    /// so trackpad momentum stays smooth and never fights itself.
     private func handleWheel(_ dy: CGFloat) {
-        point.y = max(0, point.y - dy)
+        scroll(to: tracker.y - dy, animated: false)
+    }
+}
+
+/// `.scrollPosition` with a ScrollPosition needs macOS 15 / tvOS 18;
+/// older systems keep native scrolling only (keys/wheel do nothing).
+private struct ScrollPointBinding: ViewModifier {
+    @Binding var point: CGPoint
+    let tracker: ScrollTracker
+    func body(content: Content) -> some View {
+        if #available(macOS 15, tvOS 18, *) {
+            content.modifier(ScrollPointBinding15(point: $point, tracker: tracker))
+        } else {
+            content
+        }
+    }
+}
+
+@available(macOS 15, tvOS 18, *)
+private struct ScrollPointBinding15: ViewModifier {
+    @Binding var point: CGPoint
+    let tracker: ScrollTracker
+    @State private var position = ScrollPosition(edge: .top)
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .onScrollGeometryChange(for: CGPoint.self) { geo in
+                CGPoint(x: max(0, geo.contentSize.height - geo.containerSize.height), y: geo.contentOffset.y)
+            } action: { _, g in
+                // Reference-type write only: no view is invalidated.
+                tracker.y = g.y
+                tracker.maxY = g.x
+            }
+            .onChange(of: point) { _, p in
+                if tracker.animate {
+                    withAnimation(.easeOut(duration: Theme.motionStandard)) { position.scrollTo(y: p.y) }
+                } else {
+                    var t = Transaction(); t.disablesAnimations = true
+                    withTransaction(t) { position.scrollTo(y: p.y) }
+                }
+            }
     }
 }
 
@@ -136,17 +210,65 @@ final class MacScrollRouter {
             }
         }
 
-        // Wheel: vertical-dominant scrolls the outer list (the inner
-        // horizontal rows keep horizontal swipes for themselves).
+        // Wheel / trackpad. Phase 6 swallowed every vertical wheel event
+        // and replayed it as a 0.2 s animation, which killed the native
+        // momentum and made the list jump back up mid-scroll. Now the
+        // event goes to the real (native) scroll view: if the pointer is
+        // over a horizontal row, the gesture is forwarded to the vertical
+        // list around it; otherwise AppKit handles it untouched. The route
+        // is chosen once per gesture so its momentum follows it.
         NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
             guard let self, let t = self.active else { return event }
-            guard let view = t.view, event.window === view.window else { return event }
-            let dx = event.scrollingDeltaX, dy = event.scrollingDeltaY
-            guard abs(dy) > abs(dx), abs(dy) > 0.1 else { return event }
-            let step = event.hasPreciseScrollingDeltas ? dy : event.deltaY * 40
-            t.onWheel(step)
-            return nil
+            guard let view = t.view, let window = view.window, event.window === window else { return event }
+            if event.phase.contains(.mayBegin) || event.phase.contains(.began) { self.route = nil }
+            let legacyWheel = event.phase.isEmpty && event.momentumPhase.isEmpty
+            if legacyWheel || self.route == nil {
+                let dx = event.scrollingDeltaX, dy = event.scrollingDeltaY
+                if dx == 0 && dy == 0 { return event }
+                self.route = Self.decide(event, in: window, vertical: abs(dy) > abs(dx))
+            }
+            switch self.route {
+            case .forward(let box)?:
+                guard let outer = box.view else { return event }
+                outer.scrollWheel(with: event)
+                return nil
+            case .manual?:
+                let dy = event.scrollingDeltaY
+                t.onWheel(event.hasPreciseScrollingDeltas ? dy : dy * 10)
+                return nil
+            default:
+                return event
+            }
         }
+    }
+
+    private final class WeakScroll { weak var view: NSScrollView?; init(_ v: NSScrollView) { view = v } }
+    private enum WheelRoute { case native, forward(WeakScroll), manual }
+    private var route: WheelRoute?
+
+    private static func canScrollVertically(_ sv: NSScrollView) -> Bool {
+        guard let doc = sv.documentView else { return false }
+        return doc.frame.height > sv.contentView.bounds.height + 1
+    }
+
+    /// Native if the scroll view under the pointer can scroll vertically
+    /// itself; forward to the nearest vertical ancestor if the pointer is
+    /// over a horizontal-only row; manual only if no AppKit scroll view
+    /// exists at all under the pointer.
+    private static func decide(_ event: NSEvent, in window: NSWindow, vertical: Bool) -> WheelRoute {
+        guard vertical, let content = window.contentView else { return .native }
+        let p = content.superview.map { $0.convert(event.locationInWindow, from: nil) } ?? event.locationInWindow
+        var v = content.hitTest(p)
+        var insideRow = false, sawScrollView = false
+        while let cur = v {
+            if let sv = cur as? NSScrollView {
+                sawScrollView = true
+                if canScrollVertically(sv) { return insideRow ? .forward(WeakScroll(sv)) : .native }
+                insideRow = true
+            }
+            v = cur.superview
+        }
+        return sawScrollView ? .native : .manual
     }
 }
 

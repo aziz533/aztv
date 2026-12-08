@@ -98,4 +98,109 @@ enum ProfileData {
     static func scopedSecretKey(_ base: String, profile: UUID? = currentId) -> String {
         profile.map { "\(base).\($0.uuidString)" } ?? base
     }
+
+    // MARK: - Rescue of orphaned profile data (دمج إصلاح كلود)
+    //
+    // Until this fix the default profile got a fresh random id on every
+    // launch and was never saved, so each launch left its Jellyfin login,
+    // Trakt token and watch history under an id nobody used again. These
+    // helpers run once — only when no profile list was ever saved — to
+    // bring that data back under the (now saved) default profile.
+
+    private static let profileMarker = ".profile."
+
+    /// Profile ids that own scoped data on this device.
+    private static func orphanedIds() -> Set<UUID> {
+        var ids = Set<UUID>()
+        for key in UserDefaults.standard.dictionaryRepresentation().keys {
+            guard let r = key.range(of: profileMarker) else { continue }
+            if let id = UUID(uuidString: String(key[r.upperBound...])) { ids.insert(id) }
+        }
+        for key in Keychain.allKeys() {
+            for base in legacySecretKeys where key.hasPrefix(base + ".") {
+                if let id = UUID(uuidString: String(key.dropFirst(base.count + 1))) { ids.insert(id) }
+            }
+        }
+        return ids
+    }
+
+    /// When the Trakt token expires (later = linked more recently).
+    private static func traktExpiry(_ id: UUID) -> Date? {
+        guard let json = Keychain.get("trakt.token.\(id.uuidString)"),
+              let obj = (try? JSONSerialization.jsonObject(with: Data(json.utf8))) as? [String: Any] else { return nil }
+        if let s = obj["expiresAt"] as? String { return ISO8601DateFormatter().date(from: s) }
+        if let n = obj["expiresAt"] as? Double { return Date(timeIntervalSinceReferenceDate: n) }
+        return nil
+    }
+
+    private static func newestTrakt(_ ids: Set<UUID>) -> UUID? {
+        ids.compactMap { id in traktExpiry(id).map { (id, $0) } }.max { $0.1 < $1.1 }?.0
+    }
+
+    /// The orphaned profile most worth keeping: the one with the most
+    /// recently linked Trakt account, else one with a Jellyfin login,
+    /// else one with watch history. Nil on a fresh install.
+    static func bestOrphanedProfile() -> UUID? {
+        let ids = orphanedIds()
+        if let id = newestTrakt(ids) { return id }
+        if let id = ids.first(where: { Keychain.get("jellyfin.session.\($0.uuidString)") != nil }) { return id }
+        return ids.first { UserDefaults.standard.data(forKey: scopedKey("watchProgress.v1", profile: $0)) != nil }
+    }
+
+    /// Copies what the orphaned profiles hold into `target`: missing
+    /// Trakt / Jellyfin logins (newest Trakt first), the union of their
+    /// watch history (newest position per title, legacy shared history
+    /// included), hidden titles and channel favourites. Nothing is deleted.
+    static func mergeOrphanedData(into target: UUID) {
+        let others = orphanedIds().subtracting([target])
+        guard !others.isEmpty else { return }
+        let d = UserDefaults.standard
+
+        // Account logins: only fill what the target lacks.
+        let traktKey = scopedSecretKey("trakt.token", profile: target)
+        if Keychain.get(traktKey) == nil, let src = newestTrakt(others),
+           let token = Keychain.get(scopedSecretKey("trakt.token", profile: src)) {
+            Keychain.set(token, for: traktKey)
+        }
+        let jfKey = scopedSecretKey("jellyfin.session", profile: target)
+        if Keychain.get(jfKey) == nil,
+           let session = others.lazy.compactMap({ Keychain.get(scopedSecretKey("jellyfin.session", profile: $0)) }).first
+            ?? Keychain.get("jellyfin.session") {
+            Keychain.set(session, for: jfKey)
+        }
+
+        // Watch history: newest entry per title wins.
+        func progress(_ key: String) -> [String: [String: Any]] {
+            guard let data = d.data(forKey: key),
+                  let obj = (try? JSONSerialization.jsonObject(with: data)) as? [String: [String: Any]] else { return [:] }
+            return obj
+        }
+        let progressKey = scopedKey("watchProgress.v1", profile: target)
+        var merged = progress(progressKey)
+        for key in others.map({ scopedKey("watchProgress.v1", profile: $0) }) + ["watchProgress.v1"] {
+            for (item, entry) in progress(key) {
+                let new = entry["updated"] as? Double ?? 0
+                let old = merged[item]?["updated"] as? Double ?? -Double.infinity
+                if new > old { merged[item] = entry }
+            }
+        }
+        if !merged.isEmpty, let data = try? JSONSerialization.data(withJSONObject: merged) {
+            d.set(data, forKey: progressKey)
+        }
+
+        // Hidden titles (later date wins) and channel favourites (union).
+        let hiddenKey = scopedKey("continueHidden.v2", profile: target)
+        var hidden = (d.dictionary(forKey: hiddenKey) as? [String: Date]) ?? [:]
+        for id in others {
+            for (k, v) in (d.dictionary(forKey: scopedKey("continueHidden.v2", profile: id)) as? [String: Date]) ?? [:] {
+                if hidden[k].map({ v > $0 }) ?? true { hidden[k] = v }
+            }
+        }
+        if !hidden.isEmpty { d.set(hidden, forKey: hiddenKey) }
+
+        let favKey = scopedKey("az.channels.favorites.v1", profile: target)
+        var favs = Set(d.stringArray(forKey: favKey) ?? [])
+        for id in others { favs.formUnion(d.stringArray(forKey: scopedKey("az.channels.favorites.v1", profile: id)) ?? []) }
+        if !favs.isEmpty { d.set(Array(favs), forKey: favKey) }
+    }
 }

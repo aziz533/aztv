@@ -61,7 +61,17 @@ final class ProfileStore {
            let saved = try? JSONDecoder().decode([AZProfile].self, from: data), !saved.isEmpty {
             profiles = saved
         } else {
-            profiles = [AZProfile(name: "الأساسي")]
+            // Fix (دمج إصلاح كلود): the default profile used to be created
+            // here with a new random id on EVERY launch and never saved, so
+            // the per-profile data (Jellyfin login, Trakt link, continue
+            // watching) was written under an id that the next launch no
+            // longer knew — it looked as if everything was wiped. Now the
+            // default profile is saved right away, and on the first launch
+            // after this fix it takes over the id of the newest orphaned
+            // profile so the last login is kept; the orphans' watch history
+            // is merged into it (see ProfileData.mergeOrphanedData).
+            createdDefault = true
+            profiles = [AZProfile(id: ProfileData.bestOrphanedProfile() ?? UUID(), name: "الأساسي")]
         }
         if let raw = UserDefaults.standard.string(forKey: Self.currentKey),
            let id = UUID(uuidString: raw), profiles.contains(where: { $0.id == id }) {
@@ -74,7 +84,13 @@ final class ProfileStore {
         // so their first read already uses the right namespace, and
         // the one-time legacy migration happens exactly once here.
         ProfileData.activate(currentId, migrateLegacy: true)
+        if createdDefault, let currentId {
+            ProfileData.mergeOrphanedData(into: currentId)
+            save()
+        }
     }
+
+    @ObservationIgnored private var createdDefault = false
 
     var current: AZProfile? { profiles.first { $0.id == currentId } ?? profiles.first }
 
