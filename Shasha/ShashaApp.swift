@@ -63,6 +63,10 @@ struct RootView: View {
                 .platformMargins()
                 .tabItem { Text("المكتبة") }
                 .tag(0)
+            DashboardTab()
+                .platformMargins()
+                .tabItem { Label("تلفزيوني", systemImage: "tv") }
+                .tag(5)
             MySpaceTab()
                 .platformMargins()
                 .tabItem { Label("مساحتي", systemImage: "person.crop.circle") }

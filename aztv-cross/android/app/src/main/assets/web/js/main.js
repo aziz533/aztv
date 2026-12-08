@@ -3,7 +3,7 @@ AZ.version = '1.4.0';
 
 AZ.main = {
   tabs: function () {
-    var t = [{ id: 'home', label: 'الرئيسية', make: AZ.screens.home }, { id: 'myspace', label: 'مساحتي', make: AZ.screens.myspace }];
+    var t = [{ id: 'home', label: 'الرئيسية', make: AZ.screens.home }, { id: 'dash', label: 'لوحتي', make: AZ.screens.dashboard }, { id: 'myspace', label: 'مساحتي', make: AZ.screens.myspace }];
     if (AZ.store.jellyfin()) t.push({ id: 'library', label: 'المكتبة', make: AZ.screens.library });
     t.push({ id: 'live', label: 'القنوات', make: AZ.screens.channels });
     t.push({ id: 'movies', label: 'أفلام', make: function () { return AZ.screens.vod('movie'); } });

@@ -719,18 +719,19 @@ AZ.player = (function () {
      its own options panel. This file keeps only the entry points —
      safeMvCount() (the channels screen reads it), multi() (caps + the
      provider connection limit, then hands over), and multiStart().
-     Android: the grid is NOT available there — the WebView <video> cannot
-     play MPEG-TS live streams and there is no native multiview activity
-     (DualActivity is a 2-channel Dual Audio screen, not a grid), so
-     multi() says so plainly instead of opening DualAudio. See the header
-     of multiview.js for the full honest limits. */
+     Android: the grid is a NATIVE grid — multi() hands the capped
+     channels + layout to AZNative.openMultiview (MultiviewActivity,
+     Java side) instead of the web grid, because the WebView <video>
+     cannot play MPEG-TS live streams. On an old build without that
+     bridge, multi() says to update the app instead of opening
+     DualActivity (a Dual Audio screen, not a grid). See the header
+     of multiview.js for the full picture. */
   function safeMvCount() {
-    if (AZ.platform === 'android') return { max: 2, reason: 'android-dual' };
     if (AZ.platform === 'webos') return { max: 2, reason: 'webos' };
     var cores = (typeof navigator !== 'undefined' && navigator.hardwareConcurrency) || 4;
     var mem = (typeof navigator !== 'undefined' && navigator.deviceMemory) || 8;
-    if (cores <= 2 || mem <= 2) return { max: 2, reason: 'weak-device' };
-    return { max: 4, reason: 'ok' };
+    if (cores <= 2 || mem <= 2) return { max: 2, reason: AZ.platform === 'android' ? 'android-weak' : 'weak-device' };
+    return { max: 4, reason: AZ.platform === 'android' ? 'android-native' : 'ok' };
   }
   /* Green while watching live: open the multiview grid with this channel
      in the first slot (plus the last saved layout when there is one).
@@ -759,14 +760,11 @@ AZ.player = (function () {
   return {
     safeMvCount: safeMvCount,
     multi: function (channels, opts) {
-      /* Android has no multiview grid: the WebView <video> cannot play
-         MPEG-TS live streams and DualActivity is a Dual Audio screen, not
-         a grid — opening it here would be the old confusion. Say so
-         plainly instead. (See the header of js/multiview.js.) */
-      if (AZ.platform === 'android') {
-        AZ.toast('العرض المتعدد (شبكة قنوات) غير متاح على أندرويد بعد — يحتاج شاشة أصلية خاصة به، وليس شاشة الصوت الثنائي', 6000);
-        return;
-      }
+      /* Caps first (device-safe cap, then the provider connection limit),
+         then branch: Android hands the capped channels to the native
+         grid (AZNative.openMultiview, built on the Java side); webOS /
+         the browser open the web grid via multiStart(). Nothing here
+         opens DualActivity — that is a Dual Audio screen, not a grid. */
       channels = (channels || []).slice(0, 4);
       var layout = null, seed = opts && opts.seed ? opts.seed : null;
       if (channels.length < 2) {
@@ -806,6 +804,24 @@ AZ.player = (function () {
       if (!kept.length) { AZ.toast('لا توجد قناة لعرضها'); return; }
       if (trimmed) AZ.toast('هذا الجهاز يعرض ' + safe.max + ' قنوات معاً بأمان — تم عرض أول ' + safe.max, 5000);
       else if (droppedForLimit) AZ.toast('بعض القنوات أُسقطت لأن اشتراكك يحد عدد البثوث المتزامنة', 5000);
+      if (AZ.platform === 'android') {
+        /* Native grid (MultiviewActivity, Java side): same capped
+           channels, same shape as the web grid's saved state — only
+           channel identity (id/url/name/group/src), no tokens. Save
+           first so the layout + channels are restored when the web
+           grid is opened later, then hand over to the bridge. */
+        var layoutId = layout || (kept.length >= 4 ? '4' : kept.length === 3 ? '3' : '2h');
+        var picked = kept.map(function (c) { return { id: c.id || '', url: c.url, name: c.name, group: c.group || '', src: c.src || '' }; });
+        AZ.store.set('mvLast', { layout: layoutId, channels: picked, at: Date.now() });
+        if (window.AZNative && window.AZNative.openMultiview) {
+          window.AZNative.openMultiview(JSON.stringify({ channels: picked, layout: layoutId }));
+          return;
+        }
+        /* Old build without the native grid: do not fall back to the
+           web grid (its <video> cannot play MPEG-TS) or to DualAudio. */
+        AZ.toast('العرض المتعدد يحتاج أحدث نسخة من التطبيق — حدّث التطبيق ثم حاول مجدداً', 5000);
+        return;
+      }
       multiStart(kept, layout, seed);
     },
     /* Picture from vch, sound from ach. */

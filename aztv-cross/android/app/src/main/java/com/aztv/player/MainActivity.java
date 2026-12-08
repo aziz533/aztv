@@ -206,6 +206,12 @@ public class MainActivity extends Activity {
             r.put("index", data != null ? data.getIntExtra("index", 0) : 0);
         } catch (Exception ignored) { }
         web.evaluateJavascript("AZ.player.nativeClosed(" + JSONObject.quote(r.toString()) + ")", null);
+        // Multiview hands back its last layout + channels so the web UI can restore them next time.
+        try {
+            String mv = data != null ? data.getStringExtra("mvLast") : null;
+            if (mv != null) web.evaluateJavascript(
+                    "try{if(window.AZ&&AZ.multiview&&AZ.multiview.saveLast)AZ.multiview.saveLast(JSON.parse(" + JSONObject.quote(mv) + "))}catch(e){}", null);
+        } catch (Exception ignored) { }
         web.requestFocus();
     }
 
@@ -241,6 +247,19 @@ public class MainActivity extends Activity {
                 @Override public void run() {
                     DualActivity.pending = json;
                     Intent i = new Intent(MainActivity.this, DualActivity.class);
+                    startActivityForResult(i, REQ_PLAY);
+                }
+            });
+        }
+
+        /** Real multi-screen: the web UI already picked the channels and the layout
+         *  (AZ.player.multi) and saved them as 'mvLast'; the native grid plays them. */
+        @JavascriptInterface
+        public void openMultiview(final String json) {
+            runOnUiThread(new Runnable() {
+                @Override public void run() {
+                    MultiviewActivity.pending = json;
+                    Intent i = new Intent(MainActivity.this, MultiviewActivity.class);
                     startActivityForResult(i, REQ_PLAY);
                 }
             });

@@ -15,14 +15,14 @@
      AZ.player.safeMvCount() (webOS and weak boxes: 2) and by the
      provider's max_connections (a 1-connection subscription cannot play
      two of its channels at once) — both caps live in player.js.
-   - Android TV: NOT available. The WebView <video> element cannot play
-     MPEG-TS live streams, and there is no native multiview activity:
-     DualActivity is a TWO-channel Dual Audio screen (picture of one
-     channel + sound of another), not a channel grid — opening it here
-     would be exactly the confusion the viewer reported («الشاشة المتعددة
-     هي نفس خاصية الصوت والفيديو»). So AZ.player.multi() on Android
-     says so plainly instead of opening DualActivity. A real Android
-     grid needs a new native MultiviewActivity (Java side, future work).
+   - Android TV: a NATIVE grid. AZ.player.multi() hands the capped
+     channels + layout to AZNative.openMultiview (MultiviewActivity,
+     Java side) instead of this web grid, because the WebView <video>
+     element cannot play MPEG-TS live streams. The layout + channels
+     are still saved in AZ.store ('mvLast') first, so they are restored
+     when the web grid is opened later. DualActivity is a TWO-channel
+     Dual Audio screen (picture of one channel + sound of another),
+     not a channel grid — it is never opened from here.
    - NOT tested on a real TV: verified with node --check only.
 
    REMOTE KEYS (grid open, panel closed)
@@ -82,6 +82,19 @@ AZ.multiview = (function () {
   function save() {
     if (!st) return;
     AZ.store.set(STORE_KEY, { layout: st.layout.id, channels: filled().map(pick), at: Date.now() });
+  }
+  /* Write 'mvLast' in exactly the save() shape ({layout, channels, at}).
+     Used by the native side (MainActivity, on return from the native
+     MultiviewActivity) to record the last grid without opening the
+     web grid; player.js writes the same shape before calling the
+     bridge. `layout` may be an id string ('2h'/'2v'/'3'/'4') or a
+     layout object with an .id. */
+  function saveLast(obj) {
+    if (!obj || !obj.channels || !obj.channels.length) return;
+    var chans = obj.channels.filter(function (c) { return c && c.url && c.name; }).map(pick);
+    if (!chans.length) return;
+    var L = layoutById(typeof obj.layout === 'string' ? obj.layout : (obj.layout && obj.layout.id)) || layoutForCount(chans.length);
+    AZ.store.set(STORE_KEY, { layout: L.id, channels: chans, at: Date.now() });
   }
 
   /* ---------- video plumbing ---------- */
@@ -498,6 +511,7 @@ AZ.multiview = (function () {
     start: start,
     stop: stop,
     lastSaved: lastSaved,
+    saveLast: saveLast,
     isOpen: function () { return !!st; }
   };
 })();

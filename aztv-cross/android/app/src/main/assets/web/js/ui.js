@@ -11,8 +11,8 @@ AZ.ui = (function () {
      settings last. main.js still defines the tabs; this only reorders the
      list it hands us, so main.js stays untouched. Unknown ids keep their
      relative order at the end. */
-  var TAB_ORDER = ['home', 'live', 'myspace', 'library', 'movies', 'series', 'search', 'settings'];
-  var TAB_ICONS = { home: '🏠', live: '📺', myspace: '⭐', library: '📚', movies: '🎬', series: '🎞️', search: '🔍', settings: '⚙️' };
+  var TAB_ORDER = ['home', 'dash', 'live', 'myspace', 'library', 'movies', 'series', 'search', 'settings'];
+  var TAB_ICONS = { home: '🏠', dash: '📋', live: '📺', myspace: '⭐', library: '📚', movies: '🎬', series: '🎞️', search: '🔍', settings: '⚙️' };
   function orderTabs(list) {
     return list.slice().sort(function (a, b) {
       var ia = TAB_ORDER.indexOf(a.id), ib = TAB_ORDER.indexOf(b.id);

@@ -132,5 +132,16 @@ AZ.trakt = (function () {
     return kids;
   }
 
-  return { linked: function () { return !!cfg().token; }, scrobble: scrobble, section: section, settingsBox: settingsBox, request: request };
+  /* Calendar (dashboard «لوحتي»): episodes airing from today, from the
+     viewer's own Trakt list — real first_aired dates from
+     /calendars/my/shows/{start}/{days}, never invented. Requires a linked
+     account; the dashboard shows an explicit empty state otherwise. */
+  function calendar(days) {
+    var d = new Date();
+    function two(n) { return (n < 10 ? '0' : '') + n; }
+    var start = d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate());
+    return request('/calendars/my/shows/' + start + '/' + (days || 7), 'GET', null, true);
+  }
+
+  return { linked: function () { return !!cfg().token; }, scrobble: scrobble, section: section, settingsBox: settingsBox, request: request, calendar: calendar };
 })();
