@@ -213,6 +213,15 @@ AZ.screens.myspace = function () {
       }
     })();
 
+    /* 2026-12-08: بطاقة بارزة لإضافة الاشتراك/السيرفر لمن ليس لديه حسابات —
+       التطبيق يفتح على «مساحتي» حتى بلا سيرفر، فلا يضيع طريق إدخال البيانات. */
+    if (!AZ.store.accounts().length && !AZ.store.playlists().length && !AZ.store.jellyfin()) {
+      var addBox = scroll.appendChild(el('div.box', { style: { border: '2px solid #e6332a' } }));
+      addBox.appendChild(el('div', { style: { fontWeight: 900, fontSize: '2.8rem' }, text: '📺 أضف اشتراكك أو سيرفرك' }));
+      addBox.appendChild(el('p.muted', { style: { fontSize: '2rem' }, text: 'أضف اشتراك IPTV (Xtream أو M3U) أو سيرفر Jellyfin من الإعدادات لتشاهد قنواتك وأفلامك هنا.' }));
+      addBox.appendChild(el('div.btn.primary.f', { tabindex: -1, text: 'فتح الإعدادات', onclick: function () { AZ.ui.goTab('settings'); } }));
+    }
+
     var mt = scroll.appendChild(el('div'));
     mt.appendChild(el('h2', { text: 'المباريات' }));
     var mrow = mt.appendChild(el('div.row.sx'));
@@ -496,6 +505,138 @@ AZ.games = (function () {
     start();
   }
 
+  /* ---- Phone as controller over the TV's own local HTTP server ----
+     MainActivity starts LocalControlServer with the app (pure-Java
+     ServerSocket on the Wi-Fi address, port 8080+); it serves
+     controller.html and the /aztv-relay queue with exactly the dev-server
+     protocol, so controller.html needs no changes. This screen shows the
+     REAL url + QR (AZ.qr) instead of the old "not available" note, polls
+     POST op=state every 900 ms, and applies the drained commands itself.
+     The poll timer is deliberately NOT stopped by the screen's destroy():
+     the user leaves this screen to open a game, and the phone must keep
+     working while the game is on screen — it stops only via the stop
+     button below or by reopening this screen (which restarts the session).
+     Commands: pick 1-4 arrives as a synthetic keydown (the choice games
+     already listen for keys 1-4 on document), arrows via AZ.nav.move,
+     OK clicks the focused element, back calls AZ.back().
+     Question/options shown on the phone are best-effort, read from the
+     open game's DOM (.quiz-opt buttons + the question line); if no game
+     is open the phone still works as a remote. */
+  var phoneLocal = { code: null, timer: null, base: null, seen: false };
+  function phoneLocalBase() {
+    try {
+      if (window.AZNative && AZNative.controlUrl) {
+        var u = AZNative.controlUrl();
+        if (u) return u.replace(/\/$/, '');
+      }
+    } catch (e) { }
+    // Dev-server fallback: the UI itself is served over HTTP.
+    if (location.protocol === 'http:' || location.protocol === 'https:') return location.protocol + '//' + location.host;
+    return '';
+  }
+  function phoneLocalStop() {
+    if (phoneLocal.timer) { clearInterval(phoneLocal.timer); phoneLocal.timer = null; }
+    phoneLocal.base = null; phoneLocal.seen = false;
+  }
+  function phoneLocalState() {
+    try {
+      var opts = $all('.quiz-opt');
+      if (!opts.length) return null;
+      var labels = [];
+      opts.forEach(function (b) {
+        var t = '';
+        if (b.children && b.children.length > 1 && b.children[1].children && b.children[1].children.length)
+          t = b.children[1].children[0].textContent;
+        else t = (b.textContent || '').replace(/^\s*\d/, '');
+        labels.push((t || '').trim());
+      });
+      var q = '';
+      var box = opts[0].parentNode ? opts[0].parentNode.parentNode : null;
+      if (box) {
+        var divs = box.querySelectorAll('div');
+        for (var i = 0; i < divs.length; i++) {
+          if (divs[i].style && divs[i].style.fontSize === '3.4rem') { q = (divs[i].textContent || '').trim(); break; }
+        }
+      }
+      return { q: q, options: labels };
+    } catch (e) { return null; }
+  }
+  function phoneLocalApply(cmds) {
+    (cmds || []).forEach(function (cmd) {
+      if (!cmd || !cmd.c) return;
+      if (cmd.c === 'pick') {
+        var i = cmd.i || 0;
+        if (i < 0 || i > 3) return;
+        var ev = null;
+        try { ev = new KeyboardEvent('keydown', { key: String(i + 1), bubbles: true, cancelable: true }); }
+        catch (e) {
+          ev = document.createEvent('Event');
+          ev.initEvent('keydown', true, true);
+          ev.key = String(i + 1);
+        }
+        document.dispatchEvent(ev);
+      }
+      else if (cmd.c === 'up' || cmd.c === 'down' || cmd.c === 'left' || cmd.c === 'right') AZ.nav.move(cmd.c);
+      else if (cmd.c === 'ok') { var ae = document.activeElement; if (ae && ae.click) ae.click(); }
+      else if (cmd.c === 'back') AZ.back();
+    });
+  }
+  function phoneLocalScreen(box) {
+    phoneLocalStop();
+    clear(box);
+    box.appendChild(el('h1', { text: '📱 التحكم من الجوال' }));
+    var base = phoneLocalBase();
+    if (!base) {
+      box.appendChild(el('div.box', { style: { maxWidth: '100rem' } }, [
+        el('div', { style: { fontWeight: 800, fontSize: '2.4rem', marginBottom: '1rem' }, text: 'التحكم من الجوال غير متاح الآن' }),
+        el('div.muted', { style: { fontSize: '2rem' }, text: 'تأكد أن التلفزيون متصل بالواي فاي، ثم أعد فتح هذه الشاشة.' })
+      ]));
+      var b0 = box.appendChild(el('div', null, el('div.btn.primary.f', { tabindex: -1, text: 'رجوع', onclick: function () { AZ.back(); } })));
+      AZ.nav.first(b0);
+      return;
+    }
+    if (!phoneLocal.code) phoneLocal.code = String(100000 + Math.floor(Math.random() * 900000));
+    phoneLocal.base = base;
+    var url = base + '/controller.html?s=' + phoneLocal.code;
+    box.appendChild(el('div.muted', { style: { fontSize: '1.9rem' }, text: 'امسح الرمز بهاتفك (على نفس شبكة الواي فاي)، ثم افتح أي لعبة: ستظهر أسئلتها على الجوال، واضغط الإجابة من هناك.' }));
+    box.appendChild(el('div', { dir: 'ltr', style: { margin: '1.6rem 0', fontSize: '2.2rem', textAlign: 'right' }, text: url }));
+    var qrWrap = box.appendChild(el('div', { style: { display: 'flex', gap: '3rem', alignItems: 'center', flexWrap: 'wrap' } }));
+    var cv = document.createElement('canvas');
+    cv.width = 360; cv.height = 360;
+    cv.style.cssText = 'width:36rem;height:36rem;background:#fff;padding:1rem;border-radius:1rem;';
+    qrWrap.appendChild(cv);
+    var side = qrWrap.appendChild(el('div', { style: { maxWidth: '60rem' } }));
+    side.appendChild(el('div', { style: { fontSize: '2.6rem', fontWeight: 800 }, text: 'رمز الجلسة: ' + phoneLocal.code }));
+    side.appendChild(el('div.muted', { style: { fontSize: '1.9rem' }, text: 'إذا لم يعمل المسح، اكتب العنوان يدوياً في متصفح الجوال مع الرمز.' }));
+    var st = side.appendChild(el('div', { style: { fontSize: '2.2rem', color: '#f2ebdb', fontWeight: 800, marginTop: '1rem' }, text: 'بانتظار اتصال الجوال…' }));
+    var ok = false;
+    try { ok = AZ.qr && AZ.qr.fits(url) && AZ.qr.draw(cv, url); } catch (e) { ok = false; }
+    if (!ok) cv.style.display = 'none';
+    function poll() {
+      try {
+        var x = new XMLHttpRequest();
+        x.open('POST', base + '/aztv-relay?s=' + encodeURIComponent(phoneLocal.code) + '&op=state', true);
+        x.setRequestHeader('Content-Type', 'application/json');
+        x.timeout = 4000;
+        x.onreadystatechange = function () {
+          if (x.readyState !== 4) return;
+          var d = null;
+          try { d = JSON.parse(x.responseText || 'null'); } catch (e) { }
+          if (!d) { st.textContent = 'تعذر الوصول إلى الخادم — تأكد أن الجوال على نفس الشبكة'; return; }
+          if (d.cmds && d.cmds.length) phoneLocal.seen = true;
+          st.textContent = phoneLocal.seen ? 'متصل ✓ — استخدم الجوال للتحكم' : 'بانتظار اتصال الجوال…';
+          phoneLocalApply(d.cmds);
+        };
+        x.onerror = function () { st.textContent = 'تعذر الوصول إلى الخادم — تأكد أن الجوال على نفس الشبكة'; };
+        x.send(JSON.stringify({ state: phoneLocalState() }));
+      } catch (e) { }
+    }
+    poll();
+    phoneLocal.timer = setInterval(poll, 900);
+    var bb = box.appendChild(el('div', { style: { marginTop: '2rem' } }, el('div.btn.f', { tabindex: -1, text: 'إيقاف التحكم من الجوال', onclick: function () { phoneLocalStop(); AZ.back(); } })));
+    AZ.nav.first(bb);
+  }
+
   return {
     list: list,
     screen: function (id, f) {
@@ -506,7 +647,7 @@ AZ.games = (function () {
           scroll.appendChild(el('div', { style: { display: 'flex', alignItems: 'baseline', gap: '2rem' } }, [el('h1', { text: g.ar }),
             el('div', { dir: 'ltr', style: { fontWeight: 900, fontSize: '2.6rem', color: '#f2ebdb' }, text: g.title })]));
           var box = scroll.appendChild(el('div'));
-          var old = { hl: hlGame, badge: badgeGame, scout: scoutGame, phone: function (box) { AZ.quiz.phoneScreen(box); } };
+          var old = { hl: hlGame, badge: badgeGame, scout: scoutGame, phone: function (box) { phoneLocalScreen(box); } };
           if (old[id]) old[id](box, f); else AZ.quiz.games[id](box);
         },
         destroy: function () { AZ.quiz.stopTimers(); }

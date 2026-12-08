@@ -458,13 +458,18 @@ AZ.screens.home = function () {
   };
 };
 
-/* ---------------- EPG guide (Phase 3) ----------------
+/* ---------------- EPG guide (Phase 3; redesigned Phase 8) ----------------
    Now/Next per channel from Xtream get_short_epg, falling back to the
    provider's xmltv.php. Loads in batches of 4 channels; a channel with no
-   guide simply shows "لا يوجد دليل". Search reads titles AND descriptions. */
+   guide simply shows "لا يوجد دليل". Search reads titles AND descriptions.
+   Redesign: one calm horizontal group row (one red active pill), one row
+   per channel showing only NOW and NEXT — big type, generous spacing, red
+   used only for the "الآن" tag and its progress bar. No fake data: every
+   programme shown comes from the real EPG, and when a whole group has
+   none, an explicit empty state says so instead of a silent blank. */
 AZ.screens.epg = function () {
   var root, data, loaded = {};   // channel id -> {now, next, items}
-  var searchTerm = '', currentGroup = '__all';
+  var searchTerm = '', currentGroup = '__all', loadDone = false;
   function playProg(ch, prog) {
     var acc = accountById(ch.src);
     if (!acc) { AZ.toast('الاشتراك الخاص بهذا البرنامج غير موجود'); return; }
@@ -482,32 +487,61 @@ AZ.screens.epg = function () {
     }
   }
   function progCard(ch, prog, isNow) {
-    var cls = 'epg-prog f' + (isNow ? '.now' : '');
+    var now = Date.now();
     var time = AZ.fmtClock(prog.start) + ' – ' + AZ.fmtClock(prog.stop);
-    return el('div.' + cls, { tabindex: -1, 'data-epg': 'p:' + ch.id + ':' + prog.start.getTime(), onclick: function () { playProg(ch, prog); } }, [
+    var kids = [
+      el('div.epg-tag' + (isNow ? '.now' : '.next'), { text: isNow ? '● الآن' : 'التالي' }),
       el('div.epg-time', { text: time }),
-      el('div.epg-title', { text: prog.title || 'برنامج' }),
-      prog.desc ? el('div.epg-desc', { text: prog.desc }) : null
-    ]);
+      el('div.epg-title', { text: prog.title || 'برنامج' })
+    ];
+    if (prog.desc) kids.push(el('div.epg-desc', { text: prog.desc }));
+    if (isNow) {
+      /* Elapsed fraction of the live programme — real times from the EPG. */
+      var span = prog.stop.getTime() - prog.start.getTime();
+      var pct = span > 0 ? Math.max(0, Math.min(100, (now - prog.start.getTime()) / span * 100)) : 0;
+      kids.push(el('div.epg-progress', [el('i', { style: { width: pct.toFixed(0) + '%' } })]));
+    }
+    return el('div.epg-prog f' + (isNow ? '.now' : '.next'), { tabindex: -1, 'data-epg': 'p:' + ch.id + ':' + prog.start.getTime(), onclick: function () { playProg(ch, prog); } }, kids);
   }
   function channelRow(ch) {
     var row = el('div.epg-row');
-    row.appendChild(el('div.epg-ch.f', { tabindex: -1, 'data-epg': 'ch:' + ch.id, onclick: function () {
+    var cell = el('div.epg-ch f', { tabindex: -1, 'data-epg': 'ch:' + ch.id, onclick: function () {
       AZ.player.play({ url: ch.url, title: ch.name, sub: ch.group, live: true, list: [ch], index: 0 });
-    } }, [el('div.epg-ch-name', { text: ch.name }), el('div.muted', { style: { fontSize: '1.8rem' }, text: ch.group || '' })]));
+    } });
+    if (ch.logo) {
+      var img = el('img.epg-ch-logo', { src: ch.logo, alt: '' });
+      img.addEventListener('error', function () { img.style.display = 'none'; });
+      cell.appendChild(img);
+    }
+    cell.appendChild(el('div.epg-ch-name', { text: ch.name }));
+    if (ch.group) cell.appendChild(el('div.epg-ch-group', { text: ch.group }));
+    row.appendChild(cell);
     var body = row.appendChild(el('div.epg-body'));
     var g = loaded[ch.id];
-    if (!g) { body.appendChild(el('div.muted', { style: { fontSize: '2rem', padding: '1rem' }, text: 'جارِ تحميل الدليل…' })); return row; }
-    if (!g.items.length) { body.appendChild(el('div.muted', { style: { fontSize: '2rem', padding: '1rem' }, text: 'لا يوجد دليل لهذه القناة' })); return row; }
-    var term = searchTerm;
-    var list = g.items.filter(function (p) {
-      return !term || (p.title + ' ' + (p.desc || '')).toLowerCase().indexOf(term) >= 0;
-    });
-    if (!list.length) { body.appendChild(el('div.muted', { style: { fontSize: '2rem', padding: '1rem' }, text: 'لا توجد برامج تطابق البحث' })); return row; }
-    var now = Date.now();
-    list.slice(0, 4).forEach(function (p) {
-      body.appendChild(progCard(ch, p, p.start.getTime() <= now && p.stop.getTime() > now));
-    });
+    if (!g) { body.appendChild(el('div.epg-note', { text: 'جارِ تحميل الدليل…' })); return row; }
+    if (!g.items.length) { body.appendChild(el('div.epg-note', { text: 'لا يوجد دليل لهذه القناة' })); return row; }
+    var now = Date.now(), term = searchTerm, cards = [];
+    if (term) {
+      /* Searching: show the matching programmes (up to 3), each tagged
+         الآن / التالي by its real times. */
+      g.items.filter(function (p) {
+        return (p.title + ' ' + (p.desc || '')).toLowerCase().indexOf(term) >= 0;
+      }).slice(0, 3).forEach(function (p) {
+        cards.push(progCard(ch, p, p.start.getTime() <= now && p.stop.getTime() > now));
+      });
+      if (!cards.length) { body.appendChild(el('div.epg-note', { text: 'لا توجد برامج تطابق البحث' })); return row; }
+    } else {
+      /* Calm default: only NOW and NEXT — no wall of four small cards. */
+      var cur = null, nxt = null;
+      g.items.forEach(function (p) {
+        if (p.start.getTime() <= now && p.stop.getTime() > now) cur = p;
+        else if (p.start.getTime() > now && !nxt) nxt = p;
+      });
+      if (cur) cards.push(progCard(ch, cur, true));
+      if (nxt) cards.push(progCard(ch, nxt, false));
+      if (!cards.length) { body.appendChild(el('div.epg-note', { text: 'لا يوجد برنامج الآن' })); return row; }
+    }
+    cards.forEach(function (c) { body.appendChild(c); });
     return row;
   }
   function renderList() {
@@ -519,6 +553,16 @@ AZ.screens.epg = function () {
     clear(wrap);
     var list = currentGroup === '__all' ? data.channels : data.channels.filter(function (c) { return c.group === currentGroup; });
     var shown = list.slice(0, 24);
+    /* Explicit empty state: the whole group really has no guide data.
+       loadDone is only set once every batch finished, so this never
+       flashes while loading — and never while searching. */
+    if (loadDone && !searchTerm && shown.length) {
+      var anyGuide = shown.some(function (ch) { var g = loaded[ch.id]; return g && g.items.length; });
+      if (!anyGuide) wrap.appendChild(el('div.epg-empty', [
+        el('div.epg-empty-t', { text: 'لا توجد بيانات دليل لهذه القنوات' }),
+        el('div.epg-empty-s', { text: 'قد لا يوفّر مزوّدك دليل برامج لهذه المجموعة — جرّب مجموعة أخرى.' })
+      ]));
+    }
     shown.forEach(function (ch) { wrap.appendChild(channelRow(ch)); });
     if (!shown.length) wrap.appendChild(AZ.ui.empty('لا توجد قنوات في هذه المجموعة.'));
     if (list.length > shown.length) wrap.appendChild(el('div.muted', { style: { fontSize: '2rem', padding: '2rem' }, text: 'يُعرض أول 24 قناة من ' + list.length + ' — استخدم البحث لتضييق النتائج.' }));
@@ -528,7 +572,11 @@ AZ.screens.epg = function () {
     }
   }
   function loadBatch(channels, i) {
-    if (i >= channels.length || !document.contains(root)) return;
+    if (i >= channels.length) {
+      if (document.contains(root)) { loadDone = true; renderList(); }
+      return;
+    }
+    if (!document.contains(root)) return;
     var batch = channels.slice(i, i + 4);
     Promise.all(batch.map(function (ch) {
       var acc = accountById(ch.src);
@@ -542,8 +590,9 @@ AZ.screens.epg = function () {
       loadBatch(channels, i + 4);
     });
   }
-  function build() {
+  function build(refocusChip) {
     clear(root);
+    loadDone = false;
     var scroll = root.appendChild(el('div.scroll.sy', { 'data-region': 'content' }));
     scroll.appendChild(el('h1', { text: 'دليل البرامج' }));
     var f = AZ.ui.field('ابحث في عناوين البرامج وأوصافها', '', { placeholder: 'اكتب كلمة…', onEnter: function (v) { searchTerm = v.trim().toLowerCase(); renderList(); } });
@@ -552,17 +601,23 @@ AZ.screens.epg = function () {
       f._t = setTimeout(function () { searchTerm = f.input.value.trim().toLowerCase(); renderList(); }, 600);
     });
     scroll.appendChild(f.node);
-    var cats = scroll.appendChild(el('div.chips'));
-    [{ id: '__all', name: 'كل القنوات' }].concat(data.groups.map(function (g) { return { id: g, name: g }; })).forEach(function (c) {
-      var chip = el('div.chip.f' + (currentGroup === c.id ? '.on' : ''), { tabindex: -1, text: c.name, onclick: function () {
-        currentGroup = c.id; build();
-      } });
+    /* One calm horizontal row of groups — a single scrollable line, never
+       a wrapping wall of pills. Only the active pill is red; the rest are
+       quiet outlines with a small channel count. */
+    var counts = {};
+    data.channels.forEach(function (c) { counts[c.group] = (counts[c.group] || 0) + 1; });
+    var cats = scroll.appendChild(el('div.epg-groups'));
+    [{ id: '__all', name: 'كل القنوات', count: data.channels.length }].concat(data.groups.map(function (g) { return { id: g, name: g, count: counts[g] || 0 }; })).forEach(function (c) {
+      var chip = el('div.epg-chip f' + (currentGroup === c.id ? '.on' : ''), { tabindex: -1, onclick: function () {
+        currentGroup = c.id; build(true);
+      } }, [el('span', { text: c.name }), el('span.epg-chip-n', { text: String(c.count) })]);
       cats.appendChild(chip);
     });
     scroll.appendChild(el('div.epg-list'));
     renderList();
     var list = currentGroup === '__all' ? data.channels : data.channels.filter(function (c) { return c.group === currentGroup; });
     loadBatch(list.slice(0, 24), 0);
+    if (refocusChip) { var on = cats.querySelector('.epg-chip.on'); if (on) AZ.nav.focus(on); }
   }
   return {
     render: function (n) {
@@ -577,7 +632,7 @@ AZ.screens.epg = function () {
 
 /* ---------------- Live channels ---------------- */
 AZ.screens.channels = function () {
-  var root, data, current = null, favMode = false, catTimer, dualPick = null, dualMode = false;
+  var root, data, current = null, favMode = false, catTimer, dualPick = null, dualMode = false, lastPlayed = null;
   var mvMode = false, mvSel = [];   /* Phase 3 multiview: up to 4 picked channels; Phase 4: capped by safeMvCount() */
   function mvMax() { return (AZ.player.safeMvCount ? AZ.player.safeMvCount().max : 4); }
   function mvLabel() {
@@ -621,9 +676,10 @@ AZ.screens.channels = function () {
           return;
         }
         if (dualMode) {
-          if (!dualPick) { dualPick = ch; AZ.toast('🖼 الصورة: ' + ch.name + ' — الآن اختر قناة الصوت', 5000); return; }
+          if (!dualPick) { dualPick = ch; this.classList.add('dual-pick'); AZ.toast('🖼 الصورة: ' + ch.name + ' — الآن اختر قناة الصوت', 5000); return; }
           if (dualPick.id === ch.id) { AZ.toast('اختر قناة مختلفة للصوت'); return; }
           var pic = dualPick; dualPick = null; dualMode = false;
+          $all('.ch.dual-pick', root).forEach(function (n) { n.classList.remove('dual-pick'); });
           var b = $('.dual-btn', root); if (b) b.textContent = '🔀 وضع القناتين';
           AZ.player.dual(pic, ch, {});
           return;
@@ -635,8 +691,13 @@ AZ.screens.channels = function () {
           if (on && !star) tile.appendChild(el('div.star', { text: '★' })); else if (!on && star) tile.removeChild(star);
           return;
         }
+        /* Last-played marker: the tile keeps a small muted "▶ تُشغَّل" badge
+           (CSS .playing) so it is never confused with the red focus ring. */
+        lastPlayed = ch.id;
+        $all('.ch.playing', root).forEach(function (n) { n.classList.remove('playing'); });
+        this.classList.add('playing');
         AZ.player.play({ url: ch.url, title: ch.name, sub: ch.group, live: true, list: list, index: i });
-      });
+      }, { playing: lastPlayed === ch.id });
     });
   }
   function build() {
@@ -644,18 +705,23 @@ AZ.screens.channels = function () {
     var split = root.appendChild(el('div.split'));
     var cats = split.appendChild(el('div.cats.sy', { 'data-region': 'cats' }));
     split.appendChild(el('div.grid-wrap.sy', { 'data-region': 'content' }));
-    cats.appendChild(el('div.cat.f', { tabindex: -1, text: favMode ? '✓ إنهاء تعديل المفضلة' : '☆ تعديل المفضلة', onclick: function () {
+    /* Sidebar sections: tools first, then the groups — the old sidebar mixed
+       six action rows and the group list with identical styling, which is
+       what made the left column look messy. */
+    cats.appendChild(el('div.cats-h', { text: 'أدوات' }));
+    cats.appendChild(el('div.cat.f.act', { tabindex: -1, text: favMode ? '✓ إنهاء تعديل المفضلة' : '☆ تعديل المفضلة', onclick: function () {
       favMode = !favMode; this.textContent = favMode ? '✓ إنهاء تعديل المفضلة' : '☆ تعديل المفضلة'; if (current) showGrid(current);
     } }));
-    cats.appendChild(el('div.cat.f.dual-btn', { tabindex: -1, text: dualMode ? '✕ إلغاء وضع القناتين' : '🔀 وضع القناتين', onclick: function () {
+    cats.appendChild(el('div.cat.f.act.dual-btn', { tabindex: -1, text: dualMode ? '✕ إلغاء وضع القناتين' : '🔀 وضع القناتين', onclick: function () {
       dualMode = !dualMode; dualPick = null;
+      $all('.ch.dual-pick', root).forEach(function (n) { n.classList.remove('dual-pick'); });
       this.textContent = dualMode ? '✕ إلغاء وضع القناتين' : '🔀 وضع القناتين';
       if (dualMode) AZ.toast('اختر قناة الصورة أولاً، ثم قناة الصوت', 5000);
     } }));
     /* Phase 7 — saved Dual Audio combos: replay a favourite picture+sound
        pair in one tap, or delete it. (On Android the pair opens in the
        native DualActivity; the web panel/picker are web-player only.) */
-    cats.appendChild(el('div.cat.f', { tabindex: -1, text: '🔊 تركيبات الصوت المحفوظة', onclick: function () { showDualCombos(); } }));
+    cats.appendChild(el('div.cat.f.act', { tabindex: -1, text: '🔊 تركيبات الصوت المحفوظة', onclick: function () { showDualCombos(); } }));
     function showDualCombos() {
       var list = AZ.store.dualCombos();
       AZ.ui.modal(function (box, close) {
@@ -673,23 +739,24 @@ AZ.screens.channels = function () {
         });
       });
     }
-    cats.appendChild(el('div.cat.f.mv-btn', { tabindex: -1, text: '▦ عرض متعدد', onclick: function () {
+    cats.appendChild(el('div.cat.f.act.mv-btn', { tabindex: -1, text: '▦ عرض متعدد', onclick: function () {
       mvMode = !mvMode;
       if (!mvMode) { mvSel = []; $all('.ch.mv-sel', root).forEach(function (n) { n.classList.remove('mv-sel'); }); }
       if (mvMode) AZ.toast('اختر حتى ' + mvMax() + ' قنوات، ثم اضغط «ابدأ العرض المتعدد»', 5000);
       mvLabel();
     } }));
-    cats.appendChild(el('div.cat.f.mv-start', { tabindex: -1, text: '▶ ابدأ العرض المتعدد', onclick: function () {
+    cats.appendChild(el('div.cat.f.act.mv-start', { tabindex: -1, text: '▶ ابدأ العرض المتعدد', onclick: function () {
       if (mvSel.length < 2) { AZ.toast('اختر قناتين على الأقل'); return; }
       var sel = mvSel.slice();
       mvMode = false; mvSel = []; mvLabel();
       AZ.player.multi(sel);
     } }));
-    cats.appendChild(el('div.cat.f', { tabindex: -1, text: '📺 دليل البرامج', onclick: function () { AZ.ui.push(AZ.screens.epg()); } }));
+    cats.appendChild(el('div.cat.f.act', { tabindex: -1, text: '📺 دليل البرامج', onclick: function () { AZ.ui.push(AZ.screens.epg()); } }));
+    cats.appendChild(el('div.cats-h', { text: 'المجموعات' }));
     var list = catList();
     list.forEach(function (c) {
       var n = el('div.cat.f', { tabindex: -1, 'data-id': c.id, onclick: function () { showGrid(c); AZ.nav.first($('.grid-wrap', root)); } },
-        [el('span.c', { text: c.count }), c.name]);
+        [el('span.cat-n', { text: c.name }), el('span.c', { text: c.count })]);
       n.addEventListener('azfocus', function () { clearTimeout(catTimer); if (!current || current.id !== c.id) catTimer = setTimeout(function () { if (document.activeElement === n) showGrid(c); }, 420); });
       cats.appendChild(n);
     });

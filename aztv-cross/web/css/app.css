@@ -28,10 +28,15 @@ img { display: block; }
 .brand { display: flex; align-items: center; gap: 1rem; font-weight: 900; letter-spacing: .06rem; }
 .logo-az { background: var(--accent); color: var(--cream); font-size: 3.4rem; padding: .2rem 1.4rem; border-radius: .4rem; line-height: 1.2; }
 .logo-tv { color: var(--cream); font-size: 3.4rem; padding: 0 .4rem; line-height: 1.2; font-weight: 900; }
-#tabs { display: flex; gap: 1rem; flex: 1; }
+#tabs { display: flex; gap: .8rem; flex: 1; min-width: 0; overflow: hidden; }
 #clock { font-size: 2.6rem; color: var(--muted); direction: ltr; }
-.tab { padding: 1.2rem 2.6rem; border-radius: 99rem; font-size: 2.6rem; font-weight: 700; color: var(--muted); }
-.tab.on { color: var(--cream); background: var(--paper); }
+/* Tabs: icon + label, roomier spacing. Active = quiet: dark pill + one thin
+   red underline bar, never a loud red background. Focus keeps the app's
+   signature cream pill + red ring (from .f:focus). */
+.tab { display: flex; align-items: center; gap: 1rem; padding: 1.2rem 2rem; border-radius: 99rem; font-size: 2.5rem; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.tab .tic { font-size: 2.2rem; line-height: 1; }
+.tab .tlab { line-height: 1.2; }
+.tab.on { color: var(--cream); background: var(--paper); box-shadow: inset 0 -.45rem 0 var(--accent); }
 .tab:focus { color: var(--ink); background: var(--cream); outline: none; }
 
 #screen { flex: 1; min-height: 0; position: relative; overflow: hidden; }
@@ -71,24 +76,50 @@ p { line-height: 1.5; }
 .card.wide { width: 36rem; }
 .card.wide .img { width: 36rem; height: 20.25rem; }
 
-/* channel tile */
-.ch { width: 26rem; height: 17rem; border-radius: 1.2rem; background: var(--paper); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2rem; padding: 1.4rem; position: relative; }
-.ch img { max-width: 18rem; max-height: 9rem; object-fit: contain; }
-.ch .logo-ph { width: 9rem; height: 9rem; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 3.6rem; }
-.ch .n { font-size: 2rem; text-align: center; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* channel tile — uniform 24x16rem grid tile: the logo lives in a fixed
+   16x8rem box so every tile has the logo centred at the same height, and
+   the name sits underneath it. */
+.ch { width: 24rem; height: 16rem; border-radius: 1.2rem; background: var(--paper); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1.2rem; padding: 1.4rem; position: relative; }
+.ch img { width: auto; height: 8rem; max-width: 16rem; object-fit: contain; }
+.ch .logo-ph { width: 8rem; height: 8rem; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-weight: 900; font-size: 3.2rem; }
+/* Name truncation fix: unicode-bidi:plaintext lets the name's own first
+   strong character pick the direction — a Latin name truncates at its END
+   ("beIN SPORTS 1 (G) - …") instead of its start ("…IN SPORTS 1 (G) -
+   HEVC"), while an Arabic name still truncates at its own (left) end.
+   direction:ltr is the fallback for old webOS browsers without plaintext. */
+.ch .n { font-size: 2rem; text-align: center; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: ltr; unicode-bidi: plaintext; }
 .ch .star { position: absolute; top: .8rem; left: 1.2rem; color: var(--cream); font-size: 2.4rem; }
 .ch:focus { transform: scale(1.08); background: #33302f; }
-.ch.mv-sel { outline: .5rem solid var(--accent); outline-offset: -.5rem; }
+/* ONE red frame only: the focus ring (.f:focus). Selection and now-playing
+   never use red frames — a tile that is both selected and focused shows
+   the neutral outline + the red focus ring, clearly two different things. */
+.ch.mv-sel, .ch.dual-pick { outline: .3rem solid rgba(242,235,219,.7); outline-offset: -.3rem; }
+.ch.mv-sel::after, .ch.dual-pick::after { content: "✓"; position: absolute; top: .8rem; right: 1.2rem; z-index: 2; width: 4rem; height: 4rem; border-radius: 50%; background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 2.6rem; font-weight: 900; }
+.ch.dual-pick::after { content: "🖼"; font-size: 2.2rem; }
+/* Last-played channel: a thin grey frame + a small muted pill, never red. */
+.ch.playing { outline: .3rem solid rgba(168,162,154,.55); outline-offset: -.3rem; padding-top: 3.8rem; }
+.ch.playing img { height: 6.5rem; }
+.ch.playing .logo-ph { width: 6.5rem; height: 6.5rem; font-size: 2.8rem; }
+.ch.playing::after { content: "▶ تُشغَّل"; position: absolute; top: .7rem; left: 50%; transform: translateX(-50%); z-index: 2; background: rgba(0,0,0,.65); color: var(--cream); font-size: 1.7rem; font-weight: 700; padding: .3rem 1.4rem; border-radius: 99rem; white-space: nowrap; }
 
 /* split: categories + grid */
 .split { position: absolute; top: 0; left: 0; right: 0; bottom: 0; display: flex; padding: 0 6rem 0 6rem; gap: 3rem; }
 .cats { width: 42rem; flex: none; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: none; padding: 1rem .6rem 4rem; }
-.cat { padding: 1.4rem 2rem; border-radius: 1rem; font-size: 2.4rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted); margin-bottom: .6rem; }
-.cat.on { color: var(--cream); background: var(--paper); }
+/* Sidebar section headers ("أدوات" / "المجموعات") separate the action rows
+   from the group list so the left column reads as two calm groups. */
+.cats-h { font-size: 2rem; font-weight: 800; color: var(--muted); padding: 1.8rem 2rem .8rem; }
+.cat { display: flex; align-items: center; gap: 1.2rem; padding: 1.5rem 2rem; border-radius: 1rem; font-size: 2.4rem; color: var(--muted); margin-bottom: .8rem; min-width: 0; white-space: nowrap; }
+.cat .cat-n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.cat .c { flex: none; margin-inline-start: auto; font-size: 1.9rem; opacity: .7; direction: ltr; }
+/* Active group: quiet — dark pill + one thin red bar on the inline-start
+   (right) edge, no loud red fill. */
+.cat.on { color: var(--cream); background: var(--paper); box-shadow: inset -.5rem 0 0 var(--accent); }
+/* Tool rows (favourites edit, dual mode, multiview, guide…) sit apart from
+   the groups: a touch lighter with a faint background. */
+.cat.act { color: #cfc9bd; background: rgba(255,255,255,.03); }
 .cat:focus { background: var(--cream); color: var(--ink); }
-.cat .c { float: left; font-size: 1.9rem; opacity: .7; direction: ltr; }
 .grid-wrap { flex: 1; min-width: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: none; padding: 1rem 1rem 10rem; position: relative; }
-.grid { display: flex; flex-wrap: wrap; gap: 2.6rem; padding: .6rem; }
+.grid { display: flex; flex-wrap: wrap; gap: 2.4rem; padding: .6rem; }
 .grid-title { font-size: 3rem; font-weight: 800; margin: .6rem .6rem 2rem; }
 
 /* buttons & inputs */

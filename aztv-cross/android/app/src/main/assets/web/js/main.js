@@ -130,12 +130,12 @@ AZ.ambient = (function () {
   }
   clock(); setInterval(clock, 15000);
 
-  var startTab = 'home';
-  /* إصلاح 2026-12-07 (مساحتي بدون سيرفر): التطبيق يفتح على الرئيسية دائماً،
-     حتى بلا حسابات ولا سيرفر — الرئيسية نفسها تعرض بطاقة «أهلاً بك» ولافتة
-     إضافة الاشتراك عند الحاجة. سابقاً كان التثبيت الجديد بذاكرة فارغة يُجبر
-     على تبويب الإعدادات، فيظن المستخدم أن المحتوى لا يظهر إلا بعد السيرفر. */
-  try { startTab = sessionStorage.getItem('aztv.tab') || 'home'; } catch (e) { }
+  var startTab = 'myspace';
+  /* 2026-12-08 (توجيه عبدالعزيز بعد تجربة التلفزيون): التطبيق يفتح على
+     «مساحتي» ليرى المستخدم معلومات ومنظراً حلواً أمامه، إلا التثبيت الجديد
+     تماماً بلا حسابات/قوائم/Jellyfin فيفتح على الإعدادات أولاً ليدخل بياناته
+     (تفضيله السابق — بقي كما هو). من لديه حسابات يفتح على «مساحتي». */
+  try { startTab = sessionStorage.getItem('aztv.tab') || (AZ.store.accounts().length || AZ.store.playlists().length || AZ.store.jellyfin() ? 'myspace' : 'settings'); } catch (e) { }
   AZ.ui.init(AZ.main.tabs(), startTab);
   /* Phase 4: publish the launcher recommendations row on Android (no-op
      everywhere else — the native bridge only exists there). */

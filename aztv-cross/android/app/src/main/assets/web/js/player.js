@@ -117,7 +117,7 @@ AZ.player = (function () {
     var live = cur.live;
     $('.pl-bar').style.visibility = live ? 'hidden' : '';
     $('.pl-times').style.visibility = live ? 'hidden' : '';
-    $('#pl-hint').textContent = live ? '▲ ▼ لتغيير القناة  •  الأصفر: صوت ثانٍ  •  رجوع للخروج' : 'OK إيقاف/تشغيل  •  ◀ ▶ تقديم وترجيع 10 ث  •  رجوع للخروج';
+    $('#pl-hint').textContent = live ? '▲ ▼ لتغيير القناة  •  الأخضر: شاشة متعددة  •  الأصفر: صوت ثانٍ  •  رجوع للخروج' : 'OK إيقاف/تشغيل  •  ◀ ▶ تقديم وترجيع 10 ث  •  رجوع للخروج';
   }
 
   /* Skip-intro / skip-credits pill (Phase 3, web player only; Phase 4: real
@@ -250,6 +250,10 @@ AZ.player = (function () {
     if (cur.live) {
       if (code === K.UP || AZ.isKey(code, K.CHUP)) { zap(-1); return true; }
       if (code === K.DOWN || AZ.isKey(code, K.CHDOWN)) { zap(1); return true; }
+      /* Green opens the multiview grid with this channel in the first
+         slot (plus the last saved layout when there is one). The grid is
+         its own system — it never touches Dual Audio. */
+      if (AZ.isKey(code, K.GREEN)) { openMultiviewFromPlayer(); return true; }
       /* Phase 7 — Yellow opens the Dual Audio picker while watching: pick a
          second channel for the commentary sound, without stopping the picture. */
       if (AZ.isKey(code, K.YELLOW)) { openDualPicker('attach'); return true; }
@@ -302,7 +306,7 @@ AZ.player = (function () {
 
   function close() {
     if (!cur) return;
-    if (cur.multi) { mvStop(); return; }
+    if (cur.multi) { if (AZ.multiview) AZ.multiview.stop(); return; }
     /* Phase 7 — a direct close while dual audio is on stops the second
        audio element too (dualStop() already clears dualState first, so this
        only fires for closes that bypass it). */
@@ -709,19 +713,17 @@ AZ.player = (function () {
     close();
   }
 
-  /* ---------- Multiview (Phase 3, web player: webOS / browser; Phase 4: safe count + tile errors) ----------
-     Up to 4 live channels in a grid; the sound follows the focused tile.
-     Android uses the native DualActivity (2 channels, ExoPlayer) instead: the
-     WebView <video> element cannot play MPEG-TS live streams, and a TV has
-     only one or two hardware video decoders — 4 ExoPlayers would stall or
-     crash on most Android TVs. So on Android, multi() with >2 channels falls
-     back to the native dual mode with the first two channels + a toast.
-     Phase 4: the safe tile count is capped by device capability (webOS and
-     weak boxes: 2), and by the provider's max_connections when the account
-     told us at login — a 1-connection subscription simply cannot play two
-     of its channels at once. A tile that fails to play shows why instead of
-     staying black and silent. */
-  var mvState = null;
+  /* ---------- Multiview — delegated to AZ.multiview (js/multiview.js) ----------
+     The grid is its own system now, separate from Dual Audio: its own
+     layouts, per-tile channel picker, audio-focus badge, swap/close and
+     its own options panel. This file keeps only the entry points —
+     safeMvCount() (the channels screen reads it), multi() (caps + the
+     provider connection limit, then hands over), and multiStart().
+     Android: the grid is NOT available there — the WebView <video> cannot
+     play MPEG-TS live streams and there is no native multiview activity
+     (DualActivity is a 2-channel Dual Audio screen, not a grid), so
+     multi() says so plainly instead of opening DualAudio. See the header
+     of multiview.js for the full honest limits. */
   function safeMvCount() {
     if (AZ.platform === 'android') return { max: 2, reason: 'android-dual' };
     if (AZ.platform === 'webos') return { max: 2, reason: 'webos' };
@@ -730,103 +732,57 @@ AZ.player = (function () {
     if (cores <= 2 || mem <= 2) return { max: 2, reason: 'weak-device' };
     return { max: 4, reason: 'ok' };
   }
-  function mvStop() {
-    if (!mvState) return;
-    mvState.tiles.forEach(function (t) {
-      try { t.video.pause(); t.video.removeAttribute('src'); t.video.load(); } catch (e) { }
-      t.video.muted = true;
-      t.video.onerror = null; t.video.onplaying = null;
-      /* Put the <video> elements back under #player before the grid is
-         cleared — clearing would detach them from the document entirely. */
-      var pl = $('#player');
-      if (pl && t.video.parentNode !== pl) pl.appendChild(t.video);
-    });
-    var g = $('#mv-grid');
-    if (g) { clear(g); g.classList.add('hidden'); }
-    show('#pl-osd', false);
-    var done = cur && cur.onClose; cur = null; mvState = null;
-    AZ.onKey = null;
-    show('#player', false);
-    if (done) done();
-    refocus();
+  /* Green while watching live: open the multiview grid with this channel
+     in the first slot (plus the last saved layout when there is one).
+     The single player is closed first; the grid then owns the screen. */
+  function openMultiviewFromPlayer() {
+    if (!cur || !cur.live || !video) return;
+    var seed = { id: '', url: cur.url, name: cur.title, group: cur.sub || '', src: '' };
+    close();
+    AZ.player.multi([seed], { seed: seed });
   }
-  function mvFocus(i) {
-    if (!mvState) return;
-    var n = mvState.tiles.length;
-    mvState.focus = Math.max(0, Math.min(n - 1, i));
-    mvState.tiles.forEach(function (t, j) {
-      t.video.muted = j !== mvState.focus;
-      if (t.tile) t.tile.classList.toggle('on', j === mvState.focus);
-    });
-  }
-  function mvKey(code) {
-    var K = AZ.keys;
-    if (AZ.isKey(code, K.BACK)) { mvStop(); return true; }
-    if (!mvState) return true;
-    var cols = mvState.tiles.length > 1 ? 2 : 1, f = mvState.focus;
-    if (code === K.LEFT) mvFocus(f - 1);
-    else if (code === K.RIGHT) mvFocus(f + 1);
-    else if (code === K.UP) mvFocus(f - cols);
-    else if (code === K.DOWN) mvFocus(f + cols);
-    else if (code === K.ENTER) {
-      var t = mvState.tiles[mvState.focus];
-      var list = mvState.channels;
-      mvStop();
-      AZ.player.play({ url: t.ch.url, title: t.ch.name, sub: t.ch.group, live: true, list: list, index: mvState ? 0 : list.indexOf(t.ch) });
-      return true;
-    }
-    return true;
-  }
-  function multiStart(channels) {
-    if (AZ.platform === 'android') {
-      AZ.toast('أندرويد يدعم قناتين معاً — سيتم عرض أول قناتين', 5000);
-      AZ.player.dual(channels[0], channels[1], {});
-      return;
-    }
+  function multiStart(channels, layout, seed) {
+    if (!AZ.multiview || !AZ.multiview.start) { AZ.toast('تعذر تحميل نظام العرض المتعدد'); return; }
     returnFocus = document.activeElement;
     cur = { live: true, multi: true, title: 'عرض متعدد' };
-    var grid = $('#mv-grid');
-    clear(grid);
-    grid.className = 'mv-' + channels.length;
-    var vids = [$('#video'), $('#video2'), $('#video3'), $('#video4')];
-    var tiles = channels.map(function (ch, i) {
-      var v = vids[i];
-      v.muted = i !== 0; v.src = ch.url; v.load();
-      try { var p = v.play(); if (p && p.catch) p.catch(function () { }); } catch (e) { }
-      var tile = el('div.mv-tile' + (i === 0 ? '.on' : ''), null, [el('div.mv-label', { text: ch.name })]);
-      tile.appendChild(v);
-      grid.appendChild(tile);
-      var t = { ch: ch, video: v, tile: tile, err: null };
-      /* A failed tile says so on the tile (and once as a toast) instead of
-         staying black: usually the provider's connection limit or an
-         unsupported format, not a bug in the grid. Property assignment (not
-         addEventListener) so repeated multiview sessions don't pile up
-         listeners on the four reused <video> elements. */
-      v.onerror = function () {
-        if (t.err) return;
-        t.err = el('div.mv-err', { text: 'تعذر تشغيل هذه القناة' });
-        tile.appendChild(t.err);
-        if (!mvState || !mvState.warned) {
-          if (mvState) mvState.warned = true;
-          AZ.toast('تعذّر تشغيل قناة — قد يكون حد اتصالات الاشتراك أو صيغة غير مدعومة', 5000);
-        }
-      };
-      v.onplaying = function () { if (t.err) { t.err.parentNode.removeChild(t.err); t.err = null; } };
-      return t;
+    var ok = AZ.multiview.start(channels, {
+      layout: layout, seed: seed,
+      onClose: function () {
+        cur = null; AZ.onKey = null;
+        show('#player', false);
+        refocus();
+      }
     });
-    grid.classList.remove('hidden');
-    show('#player', true); show('#pl-spin', false); show('#pl-osd', false);
-    msg('');
-    mvState = { channels: channels, tiles: tiles, focus: 0 };
-    AZ.onKey = mvKey;
-    AZ.toast('الأسهم للتنقل بين القنوات • OK لمشاهدة قناة بملء الشاشة • رجوع للخروج', 5000);
+    if (!ok) { cur = null; refocus(); }
   }
 
   return {
     safeMvCount: safeMvCount,
-    multi: function (channels) {
+    multi: function (channels, opts) {
+      /* Android has no multiview grid: the WebView <video> cannot play
+         MPEG-TS live streams and DualActivity is a Dual Audio screen, not
+         a grid — opening it here would be the old confusion. Say so
+         plainly instead. (See the header of js/multiview.js.) */
+      if (AZ.platform === 'android') {
+        AZ.toast('العرض المتعدد (شبكة قنوات) غير متاح على أندرويد بعد — يحتاج شاشة أصلية خاصة به، وليس شاشة الصوت الثنائي', 6000);
+        return;
+      }
       channels = (channels || []).slice(0, 4);
-      if (channels.length < 2) { AZ.toast('اختر قناتين على الأقل'); return; }
+      var layout = null, seed = opts && opts.seed ? opts.seed : null;
+      if (channels.length < 2) {
+        /* No fresh pick: restore the last saved layout + channels. With
+           no saved layout either, a lone seed (Green while watching)
+           opens the grid with that channel and an empty slot to fill. */
+        var saved = AZ.multiview && AZ.multiview.lastSaved ? AZ.multiview.lastSaved() : null;
+        if (saved && saved.channels && saved.channels.length >= 2) {
+          channels = saved.channels.slice(0, 4);
+          layout = saved.layout;
+        } else if (!seed) {
+          AZ.toast('اختر قناتين على الأقل من شاشة القنوات لبدء العرض المتعدد', 5000);
+          return;
+        }
+      }
+      var wanted = channels.length;
       /* Device-safe cap first (webOS / weak box: 2 tiles). */
       var safe = safeMvCount(), trimmed = false;
       if (channels.length > safe.max) { channels = channels.slice(0, safe.max); trimmed = true; }
@@ -843,13 +799,14 @@ AZ.player = (function () {
         }
         kept.push(ch);
       });
-      if (kept.length < 2) {
+      if (kept.length < 2 && wanted >= 2) {
         AZ.toast('اشتراكك يسمح ببث واحد في نفس الوقت — العرض المتعدد يحتاج اتصالين على الأقل', 5000);
         return;
       }
+      if (!kept.length) { AZ.toast('لا توجد قناة لعرضها'); return; }
       if (trimmed) AZ.toast('هذا الجهاز يعرض ' + safe.max + ' قنوات معاً بأمان — تم عرض أول ' + safe.max, 5000);
       else if (droppedForLimit) AZ.toast('بعض القنوات أُسقطت لأن اشتراكك يحد عدد البثوث المتزامنة', 5000);
-      multiStart(kept);
+      multiStart(kept, layout, seed);
     },
     /* Picture from vch, sound from ach. */
     /* opts.autoSync: line the two channels up automatically as soon as both play. */

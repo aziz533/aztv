@@ -1,0 +1,42 @@
+/* Multiview (own system, separate from Dual Audio) — grid layouts, audio
+   badge, empty tiles, options panel and channel picker. The base grid and
+   tile rules (#mv-grid, .mv-tile, .mv-label, .mv-err) live in app.css;
+   only the multiview-specific rules are here. */
+
+/* ---------- layouts (loaded after app.css, so these override its
+   .mv-3/.mv-4 two-column defaults) ---------- */
+#mv-grid.mv-2h { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr; }
+#mv-grid.mv-2v { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+#mv-grid.mv-3 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+#mv-grid.mv-3 .mv-tile:nth-child(3) { grid-column: 1 / -1; }
+#mv-grid.mv-4 { grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+
+/* ---------- audio badge: the one tile the sound comes from ---------- */
+.mv-audio { position: absolute; top: 1.2rem; left: 1.6rem; z-index: 2; background: var(--accent); color: var(--cream);
+  padding: .6rem 1.4rem; border-radius: 99rem; font-size: 2.1rem; font-weight: 800; }
+
+/* ---------- empty slot: layout has room for a channel not picked yet ---------- */
+.mv-empty { border: .3rem dashed rgba(255,255,255,.35); display: flex; align-items: center; justify-content: center; }
+.mv-empty-txt { font-size: 2.6rem; font-weight: 800; color: rgba(255,255,255,.65); }
+
+/* ---------- tile picked as the first of a swap ---------- */
+.mv-tile.mv-swap { outline: .5rem dashed var(--yellow, #ffd166); outline-offset: -.5rem; }
+
+/* ---------- options panel (own panel; mirrors #pl-dual's shape) ---------- */
+#mv-panel { position: absolute; top: 12%; right: 6rem; width: 74rem; background: rgba(0,0,0,.88); border: .3rem solid var(--accent);
+  border-radius: 1.6rem; padding: 2.4rem 3rem; z-index: 6; }
+#mv-panel h3 { margin: 0 0 1.6rem; font-size: 2.8rem; }
+.mv-row { display: flex; justify-content: space-between; gap: 2rem; padding: 1.4rem 1.6rem; font-size: 2.4rem; border-radius: 1rem; }
+.mv-row.sel { background: rgba(230,51,42,.18); outline: .3rem solid var(--accent); }
+.mv-row .v { color: var(--cream); font-weight: 700; white-space: nowrap; }
+.mv-foot { margin-top: 1.6rem; font-size: 1.9rem; color: var(--muted); text-align: center; }
+
+/* ---------- channel picker (one tile at a time) ---------- */
+#mv-pick { position: absolute; top: 10%; bottom: 10%; left: 50%; transform: translateX(-50%); width: 96rem; max-width: 90%;
+  background: rgba(0,0,0,.92); border: .3rem solid var(--accent); border-radius: 1.6rem; padding: 2.4rem 3rem; z-index: 7;
+  overflow-y: auto; scrollbar-width: none; }
+#mv-pick::-webkit-scrollbar { display: none; }
+#mv-pick h3 { margin: 0 0 1.2rem; font-size: 2.8rem; }
+.mv-pick-row { padding: 1.2rem 1.6rem; font-size: 2.4rem; border-radius: 1rem; display: flex; justify-content: space-between; gap: 2rem; }
+.mv-pick-row.sel { background: rgba(230,51,42,.18); outline: .3rem solid var(--accent); }
+.mv-pick-row .g { color: var(--muted); font-size: 2rem; white-space: nowrap; }

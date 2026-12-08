@@ -5,6 +5,22 @@ AZ.ui = (function () {
   var stack = [];         // [{screen, node, lastFocus}]
   var tabTimer = null;
 
+  /* Tab order (Phase 8 sidebar/topbar tidy-up): live channels sit right
+     after Home — they are what the app is opened for — then My Space,
+     the Jellyfin library (only when a server is linked), VOD, search and
+     settings last. main.js still defines the tabs; this only reorders the
+     list it hands us, so main.js stays untouched. Unknown ids keep their
+     relative order at the end. */
+  var TAB_ORDER = ['home', 'live', 'myspace', 'library', 'movies', 'series', 'search', 'settings'];
+  var TAB_ICONS = { home: '🏠', live: '📺', myspace: '⭐', library: '📚', movies: '🎬', series: '🎞️', search: '🔍', settings: '⚙️' };
+  function orderTabs(list) {
+    return list.slice().sort(function (a, b) {
+      var ia = TAB_ORDER.indexOf(a.id), ib = TAB_ORDER.indexOf(b.id);
+      if (ia < 0) ia = 99; if (ib < 0) ib = 99;
+      return ia - ib;
+    });
+  }
+
   function host() { return $('#screen'); }
 
   function mount(screen) {
@@ -21,8 +37,11 @@ AZ.ui = (function () {
   function renderTabs() {
     var bar = clear($('#tabs'));
     tabs.forEach(function (t, i) {
-      var b = el('div.tab.f' + (i === active ? '.on' : ''), { tabindex: -1, 'data-tab': i, text: t.label,
-        onclick: function () { if (i !== active) setTab(i); AZ.nav.first(top() && top().node); } });
+      var kids = [];
+      if (TAB_ICONS[t.id]) kids.push(el('span.tic', { text: TAB_ICONS[t.id] }));
+      kids.push(el('span.tlab', { text: t.label }));
+      var b = el('div.tab.f' + (i === active ? '.on' : ''), { tabindex: -1, 'data-tab': i,
+        onclick: function () { if (i !== active) setTab(i); AZ.nav.first(top() && top().node); } }, kids);
       b.addEventListener('azfocus', function () {
         clearTimeout(tabTimer);
         if (i !== active) tabTimer = setTimeout(function () { if (document.activeElement === b) setTab(i); }, 380);
@@ -73,7 +92,7 @@ AZ.ui = (function () {
 
   return {
     init: function (list, startId) {
-      tabs = list;
+      tabs = orderTabs(list);
       var start = 0;
       list.forEach(function (t, i) { if (t.id === startId) start = i; });
       active = start;
@@ -83,7 +102,7 @@ AZ.ui = (function () {
     },
     setTabs: function (list) {
       var id = tabs[active] ? tabs[active].id : null;
-      tabs = list;
+      tabs = orderTabs(list);
       var idx = 0; list.forEach(function (t, i) { if (t.id === id) idx = i; });
       active = idx;
       renderTabs();
@@ -128,14 +147,17 @@ AZ.ui = (function () {
       return c;
     },
 
-    channelTile: function (ch, onclick) {
+    /* opts.playing: the channel launched last from the channels screen —
+       marked with the muted .playing badge (CSS), never a red frame. */
+    channelTile: function (ch, onclick, opts) {
       var pal = AZ.paletteFor(ch.name);
       var logo;
       if (ch.logo) {
         logo = el('img', { src: ch.logo, alt: '' });
         logo.onerror = function () { logo.parentNode && logo.parentNode.replaceChild(el('div.logo-ph', { style: { background: pal[0], color: pal[1] }, text: AZ.initials(ch.name) }), logo); };
       } else logo = el('div.logo-ph', { style: { background: pal[0], color: pal[1] }, text: AZ.initials(ch.name) });
-      return el('div.ch.f', { tabindex: -1, onclick: onclick }, [logo, el('div.n', { text: ch.name }), AZ.store.isFav(ch.id) ? el('div.star', { text: '★' }) : null]);
+      return el('div.ch.f' + ((opts && opts.playing) ? '.playing' : ''), { tabindex: -1, onclick: onclick },
+        [logo, el('div.n', { text: ch.name, title: ch.name }), AZ.store.isFav(ch.id) ? el('div.star', { text: '★' }) : null]);
     },
 
     /* Renders items into gridNode in batches; more are added as focus nears the end. */

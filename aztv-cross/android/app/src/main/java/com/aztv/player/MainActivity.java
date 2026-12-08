@@ -37,6 +37,9 @@ public class MainActivity extends Activity {
     static final int REQ_PLAY = 7;
     private WebView web;
     private FrameLayout frame;
+    /** Local HTTP server for phone-as-controller (LocalControlServer): started
+     *  with the app, stopped in onDestroy, LAN-only. */
+    private LocalControlServer controlServer;
     private static boolean crashHookInstalled = false;
     /** Deep-link payload from a home-screen recommendation (aztv://play/<json>),
      *  delivered to the web UI once it has loaded. */
@@ -83,6 +86,12 @@ public class MainActivity extends Activity {
             startActivity(new Intent(this, DualActivity.class));
         }
         createWeb(state);
+        // Phone-as-controller: serve controller.html + the /aztv-relay queue on
+        // the LAN so a phone on the same Wi-Fi can drive the TV. Starts with
+        // the app; no-op when there is no LAN address (then the web UI shows a
+        // short "unavailable" note instead of a QR).
+        controlServer = new LocalControlServer();
+        controlServer.start(getApplicationContext());
         hideSystemUi();
         handleDeepLink(getIntent());
     }
@@ -202,6 +211,7 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (controlServer != null) controlServer.stop();
         if (web != null) web.destroy();
         super.onDestroy();
     }
@@ -267,6 +277,14 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public String version() { return BuildConfig.VERSION_NAME; }
+
+        /** Real base URL of the local phone-control server, e.g.
+         *  "http://192.168.1.5:8080", or "" when it could not start (no LAN).
+         *  The web UI appends /controller.html?s=CODE and draws the QR. */
+        @JavascriptInterface
+        public String controlUrl() {
+            return controlServer != null ? controlServer.url() : "";
+        }
 
         /** Phase 4: publish continue-watching + favourites as the launcher's
          *  AZ TV recommendations row (TvProvider preview channels). */
