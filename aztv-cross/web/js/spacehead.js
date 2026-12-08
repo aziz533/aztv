@@ -101,7 +101,7 @@ AZ.space = (function () {
       var nf = AZ.ui.field('اسمك', name(), {});
       box.appendChild(nf.node);
       var chosen = place();
-      var cur = box.appendChild(el('div', { style: { fontSize: '2rem', margin: '1rem 0', color: '#f5c21a' } }));
+      var cur = box.appendChild(el('div', { style: { fontSize: '2rem', margin: '1rem 0', color: '#f2ebdb' } }));
       function showCur() { cur.textContent = 'المدينة: ' + chosen.name + (chosen.country ? ' · ' + chosen.country : ''); }
       showCur();
       box.appendChild(el('div.muted', { style: { fontSize: '1.8rem' }, text: 'مدن السعودية' }));
@@ -146,7 +146,7 @@ AZ.space = (function () {
         el('div.btn.f', { tabindex: -1, text: '✏️ ' + (nm ? 'غيّر اسمك أو مدينتك' : 'اكتب اسمك ومدينتك'), onclick: function () { editor(build); } })
       ]));
       var row = root.appendChild(el('div', { style: { display: 'flex', gap: '2rem', flexWrap: 'wrap' } }));
-      var clock = el('div', { style: { fontSize: '5rem', fontWeight: 900 } }), hj = el('div', { style: { color: '#f5c21a', fontSize: '2.2rem', fontWeight: 700 } }), gr = el('div.muted', { style: { fontSize: '1.9rem' } });
+      var clock = el('div', { style: { fontSize: '5rem', fontWeight: 900 } }), hj = el('div', { style: { color: '#f2ebdb', fontSize: '2.2rem', fontWeight: 700 } }), gr = el('div.muted', { style: { fontSize: '1.9rem' } });
       row.appendChild(card([el('div.muted', { style: { fontSize: '1.8rem' }, text: 'بتوقيت مكة المكرمة' }), clock, hj, gr]));
       var pName = el('div', { style: { fontSize: '4rem', fontWeight: 900 } }), pLeft = el('div', { style: { color: '#3c3', fontSize: '3rem', fontWeight: 900 } }), all = el('div', { style: { display: 'flex', gap: '1.6rem', marginTop: '.8rem', fontSize: '1.6rem' } });
       row.appendChild(card([el('div.muted', { style: { fontSize: '1.8rem' }, text: 'الصلاة القادمة · ' + p.name }), pName, pLeft, all]));

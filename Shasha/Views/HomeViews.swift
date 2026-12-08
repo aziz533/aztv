@@ -443,7 +443,7 @@ struct JellyfinHomeView: View {
         let t = item.title
         WatchProgress.hide(t.key)
         WatchProgress.forget(tmdb: t.id, isSeries: t.kind == .series)
-        withAnimation {
+        withAnimation(.easeInOut(duration: Theme.motionStandard)) {
             localRecent.removeAll { $0.title.key == t.key }
             traktContinue.removeAll { $0.title.key == t.key }
             traktUpNext.removeAll { $0.title.key == t.key }
@@ -686,7 +686,7 @@ struct UpcomingCalendarView: View {
                     VStack(alignment: .leading, spacing: px(8)) {
                         Text(group.heading)
                             .font(.system(size: px(26), weight: .bold))
-                            .foregroundStyle(Theme.yellow)
+                            .foregroundStyle(Theme.cream)
                         ScrollView(.horizontal, showsIndicators: false) {
                             LazyHStack(alignment: .top, spacing: px(40)) {
                                 ForEach(group.items.map { HeroCardItem($0, isUpcoming: true) }) { item in
@@ -711,7 +711,7 @@ struct WatchedMark: View {
         if watched || following {
             Image(systemName: watched ? "checkmark.circle.fill" : "eye.circle.fill")
                 .font(.system(size: px(30)))
-                .foregroundStyle(Theme.ink, watched ? Theme.yellow : Theme.cream)
+                .foregroundStyle(Theme.ink, watched ? Theme.red : Theme.cream)
                 .shadow(color: .black.opacity(0.5), radius: 4)
                 .padding(px(8))
         }
@@ -921,7 +921,7 @@ struct PlatformTile: View {
                     .clipShape(RoundedRectangle(cornerRadius: px(20)))
                 VStack(alignment: .leading, spacing: px(4)) {
                     Text(platform.name).font(Theme.display(34)).foregroundStyle(Theme.cream).lineLimit(1).minimumScaleFactor(0.6)
-                    Text("أفلام ومسلسلات").font(.caption).foregroundStyle(Theme.yellow)
+                    Text("أفلام ومسلسلات").font(.caption).foregroundStyle(.secondary)
                 }
             }
             .padding(px(22))
@@ -962,7 +962,7 @@ struct AwardTile: View {
                 .padding(px(16))
             VStack(alignment: .leading, spacing: px(4)) {
                 Text(award.title).font(Theme.display(36)).foregroundStyle(Theme.cream)
-                Text(award.subtitle).font(.caption).foregroundStyle(Theme.yellow)
+                Text(award.subtitle).font(.caption).foregroundStyle(Theme.cream)
             }
             .padding(px(22))
         }
@@ -1041,7 +1041,7 @@ struct CuratedListView: View {
                         Label(option.label, systemImage: icon(option))
                             .foregroundStyle(sort == option ? Theme.cream : Color.primary)
                     }
-                    .tint(sort == option ? Theme.cobalt : nil)
+                    .tint(sort == option ? Theme.red : nil)
                 }
             }
             .padding(.vertical, px(10))
@@ -1136,7 +1136,7 @@ struct TMDBResolveView: View {
             VStack(alignment: .leading, spacing: px(16)) {
                 Text(title.title).font(Theme.display(70)).foregroundStyle(Theme.cream)
                 if let y = title.year { Text(y).foregroundStyle(.secondary) }
-                Sticker(text: "غير متاح على سيرفرك حاليًا", palette: .red, angle: -2)
+                Sticker(text: "غير متاح على سيرفرك حاليًا", palette: .red, angle: 0)
                 if let o = title.overview, !o.isEmpty { Text(o).font(.callout).frame(maxWidth: px(900), alignment: .leading) }
             }
         }

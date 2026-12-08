@@ -47,7 +47,7 @@ struct ItemDetailView: View {
                 // Bring the next episode into view and put the remote on it.
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(250))
-                    withAnimation(.easeOut(duration: 0.4)) { proxy.scrollTo(id, anchor: .center) }
+                    withAnimation(.easeOut(duration: Theme.motionSlow)) { proxy.scrollTo(id, anchor: .center) }
                     try? await Task.sleep(for: .milliseconds(350))
                     focusedEpisode = id
                 }
@@ -139,9 +139,9 @@ struct ItemDetailView: View {
                     Label(String(format: "%.1f", rating), systemImage: "star.fill")
                 }
                 if shown.userData?.played == true || (!shown.isSeries && TraktService.shared.isWatched(movie: shown)) {
-                    Label("تمت المشاهدة", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.yellow)
+                    Label("تمت المشاهدة", systemImage: "checkmark.circle.fill").foregroundStyle(Theme.red)
                 } else if shown.isSeries && TraktService.shared.isFollowing(show: shown) {
-                    Label("تتابعه على Trakt", systemImage: "eye.fill").foregroundStyle(Theme.yellow)
+                    Label("تتابعه على Trakt", systemImage: "eye.fill").foregroundStyle(Theme.red)
                 }
             }
             .font(.callout)
@@ -258,7 +258,7 @@ struct ItemDetailView: View {
     private func refresh() async {
         if let fresh = try? await client.item(item.id) {
             await client.pullResume([fresh])          // stopped later on another device / in Strand
-            withAnimation(.easeOut(duration: 0.3)) { current = fresh }
+            withAnimation(.easeOut(duration: Theme.motionStandard)) { current = fresh }
         }
         if shown.isSeries { await TraktService.shared.loadEpisodes(show: shown) }
         guard shown.isSeries else { return }
@@ -349,7 +349,7 @@ private struct EpisodeRow: View {
                         if episode.userData?.played == true || traktWatched {
                             Label("شاهدتها", systemImage: traktWatched ? "eye.fill" : "checkmark.circle.fill")
                                 .font(.caption.bold())
-                                .foregroundStyle(Theme.yellow)
+                                .foregroundStyle(Theme.red)
                         }
                         if isNext {
                             Sticker(text: "▶︎ التالية لك", palette: .red, angle: 0)

@@ -66,7 +66,7 @@ private struct PlaylistView: View {
                 } else if let channels = iptv.channels[playlist.id] {
                     HStack(alignment: .firstTextBaseline, spacing: 20) {
                         SectionTitle(text: playlist.name, size: 52)
-                        Sticker(text: "\(channels.count) قناة", palette: .yellow)
+                        Sticker(text: "\(channels.count) قناة", palette: .red)
                         Spacer()
                         Button {
                             Task { await iptv.load(playlist, force: true) }
@@ -332,7 +332,7 @@ struct EPGGuideView: View {
                 ForEach(channels) { channel in
                     Button(channel.name) { selected = channel }
                         .buttonStyle(.bordered)
-                        .tint(selected?.id == channel.id ? Theme.yellow : nil)
+                        .tint(selected?.id == channel.id ? Theme.red : nil)
                         .fontWeight(selected?.id == channel.id ? .bold : .regular)
                 }
             }
@@ -345,7 +345,7 @@ struct EPGGuideView: View {
             ForEach(0..<3) { offset in
                 Button(offset == 0 ? "اليوم" : offset == 1 ? "غداً" : "بعد غداً") { dayOffset = offset }
                     .buttonStyle(.bordered)
-                    .tint(dayOffset == offset ? Theme.yellow : nil)
+                    .tint(dayOffset == offset ? Theme.red : nil)
                     .fontWeight(dayOffset == offset ? .bold : .regular)
             }
         }
@@ -428,7 +428,7 @@ struct EPGProgramRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text(program.timeRange).font(.caption).foregroundStyle(Theme.yellow).monospacedDigit()
+                Text(program.timeRange).font(.caption).foregroundStyle(Theme.cream).monospacedDigit()
                 Text(channel.name).font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 if program.isNow {

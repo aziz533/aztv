@@ -186,7 +186,7 @@ struct HoverCardStyle: ButtonStyle {
                 .shadow(color: .black.opacity(hovering ? 0.5 : 0.25), radius: hovering ? 18 : 6, y: hovering ? 10 : 3)
                 .scaleEffect(configuration.isPressed ? 0.97 : (hovering ? 1.05 : 1))
                 .animation(.spring(response: 0.3, dampingFraction: 0.75), value: hovering)
-                .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+                .animation(.easeOut(duration: Theme.motionFast), value: configuration.isPressed)
                 .onHover { hovering = $0 }
                 .contentShape(Rectangle())
         }

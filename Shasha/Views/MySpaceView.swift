@@ -1,25 +1,30 @@
 import SwiftUI
 
-/// "مساحتي": everything personal — Trakt profile, history, favorites, watchlist — and the server's own libraries/files.
+/// Fix (2026-12-07): "مساحتي" no longer hides behind a Jellyfin session.
+/// The tab always opens; only the server-libraries section needs a
+/// session. Matches, tables, football games, fantasy and profiles are
+/// server-independent and were wrongly gated by the session before.
+extension Notification.Name {
+    /// Asks RootView to switch to the Settings tab.
+    static let azOpenSettings = Notification.Name("AZTV.openSettings")
+}
+
 struct MySpaceTab: View {
     @Environment(AppStore.self) private var store
 
     var body: some View {
         NavigationStack {
-            if let session = store.session {
-                let client = JellyfinClient(session: session)
-                MySpaceView(client: client)
-                    .navigationDestination(for: Route.self) { RouteView(route: $0, client: client) }
-            } else {
-                MessageView(icon: "person.crop.circle", title: "مساحتي",
-                            message: "أضف سيرفرك من الإعدادات لتظهر مكتباتك وملفاتك هنا.")
-            }
+            let client = store.session.map { JellyfinClient(session: $0) }
+            MySpaceView(client: client)
+                .navigationDestination(for: Route.self) { RouteView(route: $0, client: client) }
         }
     }
 }
 
 private struct MySpaceView: View {
-    let client: JellyfinClient
+    /// nil when no Jellyfin server is linked — only the server section
+    /// and server-backed destinations need it (see `load()` and `header`).
+    let client: JellyfinClient?
     @Environment(IPTVStore.self) private var iptv
     @Environment(AppStore.self) private var store
 
@@ -158,7 +163,7 @@ private struct MySpaceView: View {
                     Button { leagueFilter = l } label: {
                         Text(l?.shortName ?? "الكل").fontWeight(leagueFilter == l ? .heavy : .regular)
                     }
-                    .tint(leagueFilter == l ? Theme.yellow : nil)
+                    .tint(leagueFilter == l ? Theme.red : nil)
                 }
             }
             if shownMatches.isEmpty {
@@ -261,7 +266,10 @@ private struct MySpaceView: View {
                 Text("حسابي").font(Theme.display(48)).foregroundStyle(Theme.cream)
                 HStack(spacing: px(12)) {
                     if let name = trakt.userName { Sticker(text: "Trakt · \(name)", palette: .red, angle: 0) }
-                    Sticker(text: "السيرفر · \(serverName ?? client.session.userName)", palette: .cobalt, angle: 0)
+                    // No server: no server badge — the page stays usable.
+                    if let client {
+                        Sticker(text: "السيرفر · \(serverName ?? client.session.userName)", angle: 0)
+                    }
                 }
             }
             Spacer()
@@ -303,20 +311,52 @@ private struct MySpaceView: View {
         }
     }
 
+    @ViewBuilder
     private var serverSection: some View {
-        VStack(alignment: .leading, spacing: px(10)) {
-            SectionTitle(text: "مكتبات السيرفر وملفاته")
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: px(400), maximum: px(400)), spacing: px(36))],
-                      alignment: .leading, spacing: px(36)) {
-                ForEach(libraries) { LibraryTile(library: $0, client: client) }
+        if let client {
+            VStack(alignment: .leading, spacing: px(10)) {
+                SectionTitle(text: "مكتبات السيرفر وملفاته")
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: px(400), maximum: px(400)), spacing: px(36))],
+                          alignment: .leading, spacing: px(36)) {
+                    ForEach(libraries) { LibraryTile(library: $0, client: client) }
+                }
+                .padding(.vertical, px(20))
             }
-            .padding(.vertical, px(20))
+        } else {
+            // No server: a small in-page card, not a full-page block —
+            // matches, games, fantasy and profiles above stay visible.
+            VStack(alignment: .leading, spacing: px(10)) {
+                SectionTitle(text: "مكتبات السيرفر وملفاته")
+                HStack(spacing: px(20)) {
+                    Image(systemName: "server.rack")
+                        .font(.system(size: px(54)))
+                        .foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: px(8)) {
+                        Text("أضف سيرفر Jellyfin من الإعدادات لتظهر مكتباتك هنا.")
+                            .font(.system(size: px(22)))
+                        Text("المباريات والألعاب والملفات تظهر بدون سيرفر.")
+                            .font(.system(size: px(18))).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("فتح الإعدادات") {
+                        NotificationCenter.default.post(name: .azOpenSettings, object: nil)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .padding(px(24))
+                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: px(18)))
+            }
         }
     }
 
     private func load() async {
-        async let libs = client.libraries()
-        async let name = client.serverName()
+        if let client {
+            async let libs = client.libraries()
+            async let name = client.serverName()
+            // Show every library here, including raw file folders hidden from the home page.
+            libraries = ((try? await libs) ?? []).filter { $0.collectionType != "livetv" }
+            serverName = await name
+        }
         if trakt.isLinked {
             async let st = trakt.stats()
             async let hist = HomeTitles.resolve((try? await trakt.history()) ?? [])
@@ -327,9 +367,6 @@ private struct MySpaceView: View {
             if trakt.userName == nil { await trakt.loadUser() }
             (history, favorites, watchlist) = await (hist, fav, wl)
         }
-        // Show every library here, including raw file folders hidden from the home page.
-        libraries = ((try? await libs) ?? []).filter { $0.collectionType != "livetv" }
-        serverName = await name
         loading = false
     }
 }

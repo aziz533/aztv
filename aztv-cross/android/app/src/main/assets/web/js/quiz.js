@@ -6,7 +6,7 @@ AZ.quiz = (function () {
   D.players.forEach(function (p) { byId[p.id] = p; });
 
 
-  var YEL = '#f5c21a', GREEN = '#2a8a3a', RED = '#e6332a', BLUE = '#8fa3ff', CARD = 'rgba(255,255,255,.07)';
+  var HL = '#f2ebdb', GREEN = '#2a8a3a', RED = '#e6332a', BLUE = '#8fa3ff', CARD = 'rgba(255,255,255,.07)';
 
   /* ---------- data helpers ---------- */
   var NAT = {
@@ -286,11 +286,11 @@ AZ.quiz = (function () {
   function btn(text, onclick, primary) { return el('div.btn.f' + (primary ? '.primary' : ''), { tabindex: -1, text: text, onclick: onclick }); }
   function title(t, color) { return el('div', { style: { fontSize: '3rem', fontWeight: 900, color: color || '#fff', margin: '1rem 0' }, text: t }); }
   function muted(t, size) { return el('div.muted', { style: { fontSize: size || '2rem', lineHeight: 1.5 }, text: t }); }
-  function status(text) { return el('div', { style: { color: YEL, fontSize: '2.4rem', fontWeight: 800, marginBottom: '1.2rem' }, text: text }); }
+  function status(text) { return el('div', { style: { color: HL, fontSize: '2.4rem', fontWeight: 800, marginBottom: '1.2rem' }, text: text }); }
   function hearts(left, total) { var s = ''; for (var i = 0; i < total; i++) s += i < left ? '❤️' : '🖤'; return s; }
   function rules(lines) {
     return el('div.box', { style: { maxWidth: '90rem', marginBottom: '2rem' } }, lines.map(function (l) {
-      return el('div', { style: { marginBottom: '.8rem' } }, [el('div', { style: { color: YEL, fontWeight: 800, fontSize: '2.1rem' }, text: l[0] }), muted(l[1])]);
+      return el('div', { style: { marginBottom: '.8rem' } }, [el('div', { style: { color: HL, fontWeight: 800, fontSize: '2.1rem' }, text: l[0] }), muted(l[1])]);
     }));
   }
   function voiceHint() { return muted('🎤 يمكنك الإجابة بصوتك: افتح لوحة المفاتيح واضغط زر المايك في الريموت', '1.7rem'); }
@@ -389,7 +389,7 @@ AZ.quiz = (function () {
           line.appendChild(el('div.f', { tabindex: -1, onclick: function () { if (!over && !ans[i]) { sel = i; draw(); } },
             style: { width: '19rem', height: '15rem', borderRadius: '1.4rem', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '.6rem',
               background: a ? 'rgba(40,160,80,.35)' : show ? 'rgba(255,255,255,.12)' : CARD,
-              border: '.4rem solid ' + (a ? '#2a2' : wrong[i] ? RED : (sel === i && !over) ? YEL : 'transparent') } },
+              border: '.4rem solid ' + (a ? '#2a2' : wrong[i] ? RED : (sel === i && !over) ? HL : 'transparent') } },
             show ? [photo(show, '8rem'), el('div', { style: { fontWeight: 800, fontSize: '1.7rem', textAlign: 'center' }, text: pname(show) })]
               : [el('div.muted', { style: { fontSize: '4rem' }, text: '+' })]));
         })(ri * 3 + ci);
@@ -397,9 +397,9 @@ AZ.quiz = (function () {
       var side = wrapRow.appendChild(el('div', { style: { width: '62rem' } }));
       side.appendChild(status('الصح ' + done + ' / ٩ · لغز رقم ' + dayNumber() + ' · مستوى ' + level.ar));
       if (!over) {
-        side.appendChild(el('div', { style: { color: YEL, fontSize: '2.2rem', marginBottom: '1rem' }, text: cellCrit(sel).map(label).join(' + ') }));
+        side.appendChild(el('div', { style: { color: HL, fontSize: '2.2rem', marginBottom: '1rem' }, text: cellCrit(sel).map(label).join(' + ') }));
         side.appendChild(answerBox(D.players, pick));
-      } else side.appendChild(title(done === 9 ? '🎉 كاملة! ٩ من ٩' : 'النتيجة: ' + done + ' من ٩', done === 9 ? '#3c3' : YEL));
+      } else side.appendChild(title(done === 9 ? '🎉 كاملة! ٩ من ٩' : 'النتيجة: ' + done + ' من ٩', done === 9 ? '#3c3' : HL));
       side.appendChild(el('div', { style: { marginTop: '1.4rem' } }, [
         over ? null : btn('انسحب وأظهر الحلول', function () { gaveUp = true; draw(); }),
         btn('لغز جديد', function () { off++; start(level); }, over),
@@ -446,13 +446,13 @@ AZ.quiz = (function () {
           isP ? photo(p, '4.4rem', !show) : img(clubLogo(it.id), '4.4rem'),
           (!show && isP && level.id === 'hard') ? img(flagUrl(p.nat), '3.4rem') : null,
           el('div.grow', { style: { fontWeight: 800, fontSize: '2rem' }, text: show ? (isP ? pname(p) : clubName(it.id)) : hint }),
-          show ? el('div', { style: { color: YEL, fontWeight: 800, fontSize: '1.8rem' }, text: it.v }) : null
+          show ? el('div', { style: { color: HL, fontWeight: 800, fontSize: '1.8rem' }, text: it.v }) : null
         ]));
       });
       var side = row.appendChild(el('div', { style: { width: '60rem' } }));
       side.appendChild(status(Object.keys(found).length + ' / ' + list.items.length + '   ' + hearts(maxM - mistakes, maxM)));
       if (!over) side.appendChild(list.kind === 'player' ? answerBox(D.players, function (p) { guess(p.id); }) : clubAnswerBox(guess));
-      else side.appendChild(title(Object.keys(found).length === list.items.length ? '🎉 حصلت عليها كلها!' : 'حصلت على ' + Object.keys(found).length + ' من ' + list.items.length, YEL));
+      else side.appendChild(title(Object.keys(found).length === list.items.length ? '🎉 حصلت عليها كلها!' : 'حصلت على ' + Object.keys(found).length + ' من ' + list.items.length, HL));
       side.appendChild(el('div', { style: { marginTop: '1.4rem' } }, [
         over ? null : btn('توقف وشاهد القائمة', function () { over = true; draw(); }),
         btn('قائمة أخرى', function () { off++; start(level); }, over), btn('غيّر المستوى', intro)]));
@@ -485,7 +485,7 @@ AZ.quiz = (function () {
       clear(box);
       if (idx >= players.length) {
         var total = results.reduce(function (a, b) { return a + b; }, 0);
-        box.appendChild(title('انتهيت! مجموعك ' + total + ' من ' + players.length, YEL));
+        box.appendChild(title('انتهيت! مجموعك ' + total + ' من ' + players.length, HL));
         var b = box.appendChild(el('div', null, btn('٥ لاعبين جدد', function () { off++; start(); }, true)));
         AZ.nav.first(b); return;
       }
@@ -539,7 +539,7 @@ AZ.quiz = (function () {
     function draw() {
       clear(box);
       if (idx >= xis.length) {
-        box.appendChild(title('المجموع: ' + results.reduce(function (a, b) { return a + b; }, 0) + ' من ٩', YEL));
+        box.appendChild(title('المجموع: ' + results.reduce(function (a, b) { return a + b; }, 0) + ' من ٩', HL));
         AZ.nav.first(box.appendChild(el('div', null, btn('تشكيلات جديدة', function () { off++; start(); }, true)))); return;
       }
       var xi = xis[idx], row = box.appendChild(el('div', { style: { display: 'flex', gap: '4rem', alignItems: 'flex-start' } }));
@@ -582,7 +582,7 @@ AZ.quiz = (function () {
     function draw() {
       clear(box);
       if (idx >= qs.length) {
-        box.appendChild(title('المجموع: ' + results.reduce(function (a, b) { return a + b; }, 0) + ' من ٥', YEL));
+        box.appendChild(title('المجموع: ' + results.reduce(function (a, b) { return a + b; }, 0) + ' من ٥', HL));
         AZ.nav.first(box.appendChild(el('div', null, btn('٥ أسئلة جديدة', function () { off++; start(); }, true)))); return;
       }
       var q = qs[idx];
@@ -628,7 +628,7 @@ AZ.quiz = (function () {
       side.appendChild(title(xi.team + ' — ' + xi.year));
       side.appendChild(muted(xi.match + ' · ' + xi.comp));
       if (!over) { side.appendChild(answerBox(D.players, guess)); }
-      else side.appendChild(title(Object.keys(found).length === 11 ? '🎉 التشكيلة كاملة!' : 'حصلت على ' + Object.keys(found).length + ' من ١١', YEL));
+      else side.appendChild(title(Object.keys(found).length === 11 ? '🎉 التشكيلة كاملة!' : 'حصلت على ' + Object.keys(found).length + ' من ١١', HL));
       side.appendChild(el('div', { style: { marginTop: '1.4rem' } }, [over ? null : btn('انسحب', function () { over = true; draw(); }), btn('تشكيلة أخرى', function () { off++; start(); }, over)]));
       if (over) AZ.nav.first(side); else focusIn(side);
     }
@@ -710,7 +710,7 @@ AZ.quiz = (function () {
       var side = row.appendChild(el('div', { style: { width: '58rem' } }));
       side.appendChild(status(found.length + ' / ' + slots + '   ' + hearts(lives, 3)));
       if (!over) side.appendChild(answerBox(D.players.filter(function (p) { return p.id !== reg.player; }), guess));
-      else side.appendChild(title(found.length >= slots ? '🎉 كاملين!' : 'حصلت على ' + found.length + ' من ' + slots, YEL));
+      else side.appendChild(title(found.length >= slots ? '🎉 كاملين!' : 'حصلت على ' + found.length + ' من ' + slots, HL));
       side.appendChild(el('div', { style: { marginTop: '1.4rem' } }, [over ? null : btn('انسحب', function () { over = true; draw(); }), btn('لاعب آخر', function () { off++; start(); }, over)]));
       if (over) AZ.nav.first(side); else focusIn(side);
     }
@@ -749,14 +749,14 @@ AZ.quiz = (function () {
           el('div', { style: { width: '3rem', fontWeight: 900, fontSize: '2.2rem' }, text: i + 1 }),
           p ? photo(p, '5rem') : img(clubLogo(it.id), '5rem'),
           el('div.grow', { style: { fontWeight: 800, fontSize: '2.1rem' }, text: nameOf(it) }),
-          over ? el('div', { style: { color: YEL, fontWeight: 800, fontSize: '2rem' }, text: it.v + ' ' + set.unit }) : null,
+          over ? el('div', { style: { color: HL, fontWeight: 800, fontSize: '2rem' }, text: it.v + ' ' + set.unit }) : null,
           over ? null : el('div.btn.f', { tabindex: -1, 'data-mv': i + '-1', text: '▲', onclick: function () { move(i, -1); } }),
           over ? null : el('div.btn.f', { tabindex: -1, 'data-mv': i + '1', text: '▼', onclick: function () { move(i, 1); } })
         ]));
       });
       var bar = box.appendChild(el('div', { style: { marginTop: '1.6rem' } }));
       if (over) {
-        bar.appendChild(title(lastRight && lastRight.every(Boolean) ? '🎉 صح! +' + (6 - tries) + ' نقاط' : 'هذا الترتيب الصح', YEL));
+        bar.appendChild(title(lastRight && lastRight.every(Boolean) ? '🎉 صح! +' + (6 - tries) + ' نقاط' : 'هذا الترتيب الصح', HL));
         bar.appendChild(btn('قائمة جديدة', function () { off++; start(); }, true));
       } else bar.appendChild(btn('تأكيد الترتيب', check, true));
       var ae = document.activeElement;
@@ -806,7 +806,7 @@ AZ.quiz = (function () {
           el('div', { style: { fontWeight: 800, fontSize: '1.9rem' }, text: pname(t.p) }), muted(t.cells.length + ' خانات · +' + t.pts, '1.7rem')]));
       });
       if (turns.length < MAX) { side.appendChild(answerBox(D.players.filter(function (p) { return !turns.some(function (t) { return t.p.id === p.id; }); }), play)); focusIn(side); }
-      else { side.appendChild(title('المجموع: ' + total() + ' نقطة', YEL)); AZ.nav.first(side.appendChild(el('div', null, btn('خلية جديدة', function () { off++; start(); }, true)))); }
+      else { side.appendChild(title('المجموع: ' + total() + ' نقطة', HL)); AZ.nav.first(side.appendChild(el('div', null, btn('خلية جديدة', function () { off++; start(); }, true)))); }
     }
     box.appendChild(rules([['كيف تلعب', '١٩ خانة (أندية، جنسيات، إنجازات). لديك ٥ لاعبين: كل لاعب يُضيء الخانات التي تنطبق عليه.'], ['النقاط', 'كل مجموعة خانات لازقة في بعض قيمتها ٢ أس (عددها − ١).']]));
     AZ.nav.first(box.appendChild(el('div', null, btn('ابدأ', start, true))));
@@ -882,7 +882,7 @@ AZ.quiz = (function () {
       box.appendChild(el('div', { style: { display: 'flex', gap: '3rem', alignItems: 'center' } }, [
         u && shown.revealed ? img(u, '16rem') : null,
         el('div', { style: { fontSize: '3.6rem', fontWeight: 900, lineHeight: 1.5, maxWidth: '110rem' }, text: q.q })]));
-      notes.forEach(function (n) { box.appendChild(el('div', { style: { color: YEL, fontSize: '2rem', fontWeight: 700 }, text: n })); });
+      notes.forEach(function (n) { box.appendChild(el('div', { style: { color: HL, fontSize: '2rem', fontWeight: 700 }, text: n })); });
       if (bomb !== null) box.appendChild(el('div', { style: { color: RED, fontSize: '2.2rem', fontWeight: 800 }, text: '💣 السؤال لـ ' + o.teams[bomb].name + ' وحده' }));
       if (shown.hint) box.appendChild(el('div', { style: { color: BLUE, fontSize: '2.2rem', marginTop: '1rem' }, text: '💡 ' + q.hint }));
       if (shown.choices) box.appendChild(el('div', { style: { display: 'flex', gap: '1.4rem', flexWrap: 'wrap', marginTop: '1.4rem' } }, shuffle([q.a].concat(q.wrong)).map(function (c) {
@@ -962,7 +962,7 @@ AZ.quiz = (function () {
       var left = cells.reduce(function (a, col) { return a + col.filter(function (c) { return !c.done; }).length; }, 0);
       if (!left) {
         var best = Math.max.apply(null, teams.map(function (t) { return t.score; }));
-        box.appendChild(title('🏆 الفائز: ' + teams.filter(function (t) { return t.score === best; }).map(function (t) { return t.name; }).join(' و '), YEL));
+        box.appendChild(title('🏆 الفائز: ' + teams.filter(function (t) { return t.score === best; }).map(function (t) { return t.name; }).join(' و '), HL));
         box.appendChild(scoreBar(teams, -1));
         AZ.nav.first(box.appendChild(el('div', null, [btn('جولة أخرى بنفس الفرق', function () { teams.forEach(function (t) { t.score = 0; t.used = {}; }); build(); }, true), btn('فرق جديدة', setup)])));
         return;
@@ -971,7 +971,7 @@ AZ.quiz = (function () {
       box.appendChild(el('div', { style: { fontSize: '2.2rem', marginBottom: '1rem' } }, [el('span', { style: { fontWeight: 800 }, text: 'الدور: ' + teams[turn].name + '  ' }),
         !teams[turn].used.double ? btn((dbl ? '✓ ' : '') + 'مضاعفة ×٢', function () { dbl = !dbl; drawBoard(); }, dbl) : null]));
       var g = box.appendChild(el('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(6, 24rem)', gap: '1rem' } }));
-      cats.forEach(function (c) { g.appendChild(el('div', { style: { height: '7rem', background: '#2942db', borderRadius: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '1.9rem', textAlign: 'center', padding: '0 .6rem' }, text: catName(c) })); });
+      cats.forEach(function (c) { g.appendChild(el('div', { style: { height: '7rem', background: '#e6332a', borderRadius: '1rem', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800, fontSize: '1.9rem', textAlign: 'center', padding: '0 .6rem' }, text: catName(c) })); });
       for (var r = 0; r < 6; r++) cats.forEach(function (c, ci) {
         var cell = cells[ci][r];
         g.appendChild(el('div.f', { tabindex: cell.done ? null : -1, onclick: function () { if (!cell.done) ask(ci, cells[ci].indexOf(cell)); },
@@ -1044,7 +1044,7 @@ AZ.quiz = (function () {
       clear(box);
       box.appendChild(scoreBar(teams, winner ? -1 : turn, function (k) { return countTriples(k, owners()) + ' ثلاثيات'; }));
       if (winner) {
-        box.appendChild(title('🏆 الفائز: ' + winner.map(function (k) { return teams[k].name; }).join(' و '), YEL));
+        box.appendChild(title('🏆 الفائز: ' + winner.map(function (k) { return teams[k].name; }).join(' و '), HL));
         AZ.nav.first(box.appendChild(el('div', null, [btn('جولة أخرى', function () { teams.forEach(function (t) { t.used = {}; }); start(teams, timer); }, true), btn('فرق جديدة', setup)])));
       } else box.appendChild(el('div', { style: { fontSize: '2.2rem', marginBottom: '1rem' } }, [el('span', { style: { fontWeight: 800 }, text: 'الدور: ' + teams[turn].name + ' — اختر مربع  ' }),
         !teams[turn].used.reduce ? btn((reducing ? '✓ ' : '') + 'تخفيف', function () { reducing = !reducing; draw(); }, reducing) : null]));
@@ -1242,7 +1242,7 @@ AZ.quiz = (function () {
     function end() {
       clear(box);
       saveBest(o.key, score);
-      box.appendChild(title(score >= o.rounds * 0.7 ? '🎉 نتيجة رائعة!' : 'انتهت اللعبة', YEL));
+      box.appendChild(title(score >= o.rounds * 0.7 ? '🎉 نتيجة رائعة!' : 'انتهت اللعبة', HL));
       box.appendChild(status('نتيجتك: ' + score + ' من ' + o.rounds + ' · أفضل نتيجة: ' + Math.max(best, score)));
       box.appendChild(muted('كل إجابة صحيحة تضيف نقاطاً إلى نقاطك اليوم.'));
       var bar = box.appendChild(el('div', { style: { marginTop: '2rem' } }));
@@ -1279,7 +1279,7 @@ AZ.quiz = (function () {
       [{ id: 'easy', ar: 'سهل', mult: 1, color: '#3c3', about: 'أسئلة المستوى الأول' },
        { id: 'medium', ar: 'متوسط', mult: 1, color: BLUE, about: 'أسئلة المستوى الثاني' },
        { id: 'hard', ar: 'صعب', mult: 1, color: RED, about: 'أسئلة المستوى الثالث' },
-       { id: 'mixed', ar: 'مختلط', mult: 1, color: YEL, about: 'كل المستويات' }]);
+       { id: 'mixed', ar: 'مختلط', mult: 1, color: HL, about: 'كل المستويات' }]);
   }
   function scorerGame(box) {
     choiceRun(box, { key: 'scorer', rounds: 10, pointsPer: 1, makeQ: makeScorerQ,
@@ -1297,7 +1297,7 @@ AZ.quiz = (function () {
     function draw(msg, ballZone, gloveZone) {
       clear(box);
       box.appendChild(status(statusLine()));
-      if (msg) box.appendChild(el('div', { style: { fontSize: '3rem', fontWeight: 900, margin: '1rem 0', color: msg.indexOf('هدف') === 0 ? '#3c3' : msg.indexOf('تصد') === 0 ? '#3c3' : YEL }, text: msg }));
+      if (msg) box.appendChild(el('div', { style: { fontSize: '3rem', fontWeight: 900, margin: '1rem 0', color: msg.indexOf('هدف') === 0 ? '#3c3' : msg.indexOf('تصد') === 0 ? '#3c3' : HL }, text: msg }));
       var goal = box.appendChild(el('div', { style: { width: '90rem', maxWidth: '100%', height: '26rem', margin: '1rem auto 2rem', border: '.8rem solid #fff', borderBottom: 'none', borderRadius: '1rem 1rem 0 0', background: 'linear-gradient(#2f7d3a,#256b30)', position: 'relative' } }));
       ['يمين', 'وسط', 'يسار'].forEach(function (z, i) {
         goal.appendChild(el('div', { style: { position: 'absolute', top: '2rem', right: (8 + i * 30) + '%', width: '24%', textAlign: 'center', fontSize: '2rem', color: 'rgba(255,255,255,.75)' }, text: z }));
@@ -1344,7 +1344,7 @@ AZ.quiz = (function () {
       saveBest('pens', goalsFor);
       addPoints(goalsFor);
       var win = goalsFor > goalsAgainst;
-      box.appendChild(title(win ? '🏆 فزت بركلات الترجيح!' : goalsFor === goalsAgainst ? 'تعادل!' : 'خسرت بركلات الترجيح', win ? '#3c3' : YEL));
+      box.appendChild(title(win ? '🏆 فزت بركلات الترجيح!' : goalsFor === goalsAgainst ? 'تعادل!' : 'خسرت بركلات الترجيح', win ? '#3c3' : HL));
       box.appendChild(status('النتيجة: ' + goalsFor + ' — ' + goalsAgainst + ' · أفضل عدد أهداف لك: ' + Math.max(best, goalsFor)));
       var bar = box.appendChild(el('div', { style: { marginTop: '2rem' } }));
       bar.appendChild(btn('العب مرة أخرى', function () { round = 1; goalsFor = 0; goalsAgainst = 0; phase = 'shoot'; best = bestLine('pens'); draw(); }, true));
@@ -1378,7 +1378,7 @@ AZ.quiz = (function () {
         answered++;
         if (left > 0) next(); else end();
       });
-      var timerEl = el('div', { id: 'blitz-timer', style: { fontSize: '7rem', fontWeight: 900, color: YEL, textAlign: 'center' }, text: left });
+      var timerEl = el('div', { id: 'blitz-timer', style: { fontSize: '7rem', fontWeight: 900, color: HL, textAlign: 'center' }, text: left });
       box.insertBefore(timerEl, box.firstChild);
     }
     function end() {
@@ -1387,7 +1387,7 @@ AZ.quiz = (function () {
       saveBest('blitz', score);
       addPoints(score);
       clear(box);
-      box.appendChild(title(score >= 10 ? '🎉 سرعة مذهلة!' : 'انتهى الوقت!', YEL));
+      box.appendChild(title(score >= 10 ? '🎉 سرعة مذهلة!' : 'انتهى الوقت!', HL));
       box.appendChild(status('إجابات صحيحة: ' + score + ' من ' + answered + ' · أفضل نتيجة: ' + Math.max(best, score)));
       var bar = box.appendChild(el('div', { style: { marginTop: '2rem' } }));
       bar.appendChild(btn('العب مرة أخرى', start, true));
@@ -1477,7 +1477,7 @@ AZ.quiz = (function () {
     var side = qrWrap.appendChild(el('div', { style: { maxWidth: '60rem' } }));
     side.appendChild(el('div', { style: { fontSize: '2.6rem', fontWeight: 800 }, text: 'رمز الجلسة: ' + phone.code }));
     side.appendChild(muted('إذا لم يعمل المسح، اكتب العنوان يدوياً في متصفح الجوال مع الرمز.'));
-    var st = side.appendChild(el('div', { style: { fontSize: '2.2rem', color: YEL, fontWeight: 800, marginTop: '1rem' }, text: 'بانتظار اتصال الجوال…' }));
+    var st = side.appendChild(el('div', { style: { fontSize: '2.2rem', color: HL, fontWeight: 800, marginTop: '1rem' }, text: 'بانتظار اتصال الجوال…' }));
     phone.on = true;
     function buildUrl(host) {
       var port = location.port || (location.protocol === 'https:' ? '443' : '80');

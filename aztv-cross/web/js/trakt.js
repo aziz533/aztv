@@ -38,7 +38,7 @@ AZ.trakt = (function () {
       request('/oauth/device/code', 'POST', { client_id: c.clientId }).then(function (code) {
         clear(body);
         body.appendChild(el('div', { text: 'من جوالك أو الكمبيوتر افتح:' }));
-        body.appendChild(el('div', { dir: 'ltr', style: { fontSize: '3.4rem', fontWeight: 900, color: '#f5c21a', margin: '1rem 0' }, text: code.verification_url }));
+        body.appendChild(el('div', { dir: 'ltr', style: { fontSize: '3.4rem', fontWeight: 900, color: '#f2ebdb', margin: '1rem 0' }, text: code.verification_url }));
         body.appendChild(el('div', { text: 'واكتب هذا الرمز:' }));
         body.appendChild(el('div', { dir: 'ltr', style: { fontSize: '6rem', fontWeight: 900, letterSpacing: '.6rem', margin: '1rem 0' }, text: code.user_code }));
         var status = body.appendChild(el('div.muted', { text: 'بانتظار الموافقة…' }));
@@ -88,8 +88,8 @@ AZ.trakt = (function () {
     var wl = wrap.appendChild(el('div'));
     request('/users/me/stats', 'GET', null, true).then(function (s) {
       var hours = Math.round(((s.movies && s.movies.minutes) || 0) / 60 + ((s.episodes && s.episodes.minutes) || 0) / 60);
-      [['أفلام شاهدتها', s.movies && s.movies.watched, '#e6332a', '#f2ebdb'], ['مسلسلات تابعتها', s.shows && s.shows.watched, '#2942db', '#f2ebdb'],
-        ['حلقات', s.episodes && s.episodes.watched, '#f5c21a', '#0f0f12'], ['ساعات مشاهدة', hours, '#f2ebdb', '#0f0f12']].forEach(function (x) {
+      [['أفلام شاهدتها', s.movies && s.movies.watched, '#e6332a', '#f2ebdb'], ['مسلسلات تابعتها', s.shows && s.shows.watched, '#33302f', '#f2ebdb'],
+        ['حلقات', s.episodes && s.episodes.watched, '#f2ebdb', '#0f0f12'], ['ساعات مشاهدة', hours, '#f2ebdb', '#0f0f12']].forEach(function (x) {
         stats.appendChild(el('div.card.f', { tabindex: -1, style: { width: '26rem', padding: '2.2rem', background: x[2], color: x[3] } }, [
           el('div', { style: { fontSize: '6rem', fontWeight: 900 }, text: x[1] || 0 }), el('div', { style: { fontSize: '2rem' }, text: x[0] })]));
       });

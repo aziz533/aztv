@@ -1,15 +1,17 @@
 import SwiftUI
 
 
-/// AZ TV look, Phase 3: the same editorial poster spirit (red / cobalt /
-/// yellow / cream on ink black, heavy condensed type, paper grain, tilted
-/// sticker labels) — cleaned up, with a calmer spacing system and three
-/// themes that only change colour and grain, never layout or type.
+/// AZ TV look, Phase 8: one primary colour (red) on calm neutral
+/// surfaces, with cream text — the same editorial poster spirit
+/// (heavy condensed type, paper grain) but no longer four loud colours
+/// at once. Cobalt and yellow still exist as values (other code uses
+/// them where they mean something: remote colour buttons, game answer
+/// keys, codec/type chips), but the default theme no longer decorates
+/// with them. Three themes still only change colour and grain, never
+/// layout or type.
 ///
 /// The colours are computed from the selected `AppTheme` (see
-/// Components.swift), so every screen follows a theme change live. The
-/// Editorial theme keeps the exact Phase 1 values, so a user who never
-/// touches the theme picker sees nothing change.
+/// Components.swift), so every screen follows a theme change live.
 enum Theme {
     /// The theme in force right now (Editorial by default).
     static var set: AppTheme { AppTheme.current }
@@ -68,8 +70,9 @@ enum Theme {
         }
     }
     /// The one accent used for focus rings, progress and the Play button's
-    /// halo: the theme's yellow (sky blue in Midnight).
-    static var accent: Color { yellow }
+    /// halo: the theme's red (Phase 8 — was yellow). Yellow survives only
+    /// where it means something (remote colour buttons, game answer keys).
+    static var accent: Color { red }
     /// Paper grain strength for this theme (Cinema has none).
     static var grainOpacity: Double {
         switch set {
@@ -83,6 +86,21 @@ enum Theme {
     static func display(_ size: CGFloat) -> Font {
         .system(size: px(size), weight: .black).width(.compressed)
     }
+
+    // MARK: - Motion (Phase 8): one rhythm for the whole app.
+    //
+    // Every transition uses one of these three durations instead of a
+    // one-off number, so tab switches, sheets and the Hero all move at
+    // the same pace. Deliberate exceptions (documented where they live):
+    // the 14 s Ken Burns drift in HomeHero, the 1.2 s Ambient crossfade,
+    // and the spring bounce on game answers in FootballGames.
+
+    /// Fast: press feedback, badges, small state changes.
+    static let motionFast: Double = 0.15
+    /// Standard: tab switches, sheets, detail loads, control fades.
+    static let motionStandard: Double = 0.25
+    /// Slow: Hero rotation, quality-badge fade, scroll-to.
+    static let motionSlow: Double = 0.4
 }
 
 struct Palette: Hashable {
@@ -99,10 +117,22 @@ struct Palette: Hashable {
 
     static var all: [Palette] { [.red, .cobalt, .yellow, .cream] }
 
-    /// Stable colour per title, so a film keeps its colour between launches.
+    /// Calm neutrals for everyday surfaces (Phase 8): dark ink/paper
+    /// with cream text. Red is reserved for the one featured tile.
+    static var neutral: Palette { Palette(background: Theme.paper, band: Theme.ink, ink: Theme.cream) }
+    static var neutralAlt: Palette { Palette(background: Theme.ink, band: Theme.paper, ink: Theme.cream) }
+    static var featured: Palette { .red }
+
+    /// Stable surface per title, so a film keeps its surface between
+    /// launches. Phase 8: no longer deals out four loud colours — most
+    /// titles get a neutral surface and only about one in eight gets
+    /// the red featured surface. The loud `.red/.cobalt/.yellow/.cream`
+    /// palettes still exist for explicit use (profile avatars, the
+    /// "all films" tile, stickers), just not for automatic distribution.
     static func `for`(_ key: String) -> Palette {
         let sum = key.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0x7fffffff }
-        return all[sum % all.count]
+        if sum % 8 == 0 { return .featured }
+        return sum % 2 == 0 ? .neutral : .neutralAlt
     }
 
     /// Text colour readable on the main background.
@@ -139,19 +169,18 @@ struct GrainOverlay: View {
     }
 }
 
-/// App-wide backdrop: the theme's ink with two soft glows and grain.
-/// Editorial: red top-right + cobalt bottom-left. Cinema: a single faint
-/// white glow, no grain. Midnight: a stronger cobalt glow.
+/// App-wide backdrop: the theme's ink with one soft glow and grain.
+/// Editorial: a single faint red glow top-right (Phase 8 — the cobalt
+/// bottom-left glow is gone). Cinema: a single faint white glow, no
+/// grain. Midnight: a stronger cobalt glow (that theme's own identity).
 struct AppBackground: View {
     var body: some View {
         ZStack {
             Theme.ink
             switch Theme.set {
             case .editorial:
-                RadialGradient(colors: [Theme.red.opacity(0.18), .clear], center: .topTrailing,
+                RadialGradient(colors: [Theme.red.opacity(0.16), .clear], center: .topTrailing,
                                startRadius: 0, endRadius: 1100)
-                RadialGradient(colors: [Theme.cobalt.opacity(0.14), .clear], center: .bottomLeading,
-                               startRadius: 0, endRadius: 1000)
             case .cinema:
                 RadialGradient(colors: [.white.opacity(0.06), .clear], center: .top,
                                startRadius: 0, endRadius: 1200)
@@ -169,11 +198,14 @@ struct AppBackground: View {
     }
 }
 
-/// Tilted label, like a sticker slapped on a poster.
+/// Small label, like a sticker on a poster. Phase 8: straight by
+/// default (angle 0) on a calm neutral surface — pass an explicit
+/// palette and angle only when a badge really needs to shout (counts
+/// and ratings use red).
 struct Sticker: View {
     let text: String
-    var palette: Palette = .yellow
-    var angle: Double = -4
+    var palette: Palette = .neutral
+    var angle: Double = 0
 
     var body: some View {
         Text(text)
@@ -204,55 +236,43 @@ struct SectionTitle: View {
     }
 }
 
-/// "AZ TV" wordmark, Phase 3 redesign.
+/// "AZ TV" wordmark, Phase 8 redesign (the logo redesign Abdulaziz
+/// approved; the same mark is used in the app icon).
 ///
-/// The old mark was two flat blocks ("AZ" on red, "TV" on yellow, tilted).
-/// The new mark keeps the same two blocks and the same tilt — the identity
-/// is still recognisable at a glance — but cleans them up: the red block is
-/// a rounded tile with a soft gradient and a small play triangle cut into
-/// its corner, the yellow "TV" pill overlaps it and carries a thin ink
-/// outline, and a hairline cream rule runs underneath to anchor the mark
-/// on dark backgrounds. Same colours, same spirit, calmer geometry.
+/// One weight, no tilt, no yellow: "AZ" in cream on a single red
+/// rounded tile with a small cream play triangle tucked into its
+/// corner, and "TV" in plain cream type beside it — no yellow pill,
+/// no outline, no tilt, no hairline rule underneath. The old mark
+/// (yellow tilted "TV" pill + cream rule, Phase 3) is gone.
 ///
 /// NOTE: this is the in-app wordmark only (SwiftUI text). The App Icon
-/// images in `Assets.xcassets/AppIcon.appiconset` and the Top Shelf images
-/// are PNG files and were NOT changed — they need a designer to export new
-/// PNGs from this mark and drop them into Xcode (see SHASHA-CHANGES.md).
+/// PNGs in `Assets.xcassets/AppIcon.appiconset` were regenerated from
+/// this mark in Phase 8 (see SHASHA-CHANGES.md); the Top Shelf images
+/// in `App Icon & Top Shelf Image.brandassets` are still the old
+/// backdrops and need a designer export to match.
 struct AZLogo: View {
     var height: CGFloat = 60
 
     var body: some View {
-        VStack(alignment: .leading, spacing: height * 0.10) {
-            HStack(spacing: height * 0.10, alignment: .bottom) {
-                ZStack(alignment: .bottomTrailing) {
-                    Text("AZ")
-                        .font(Theme.display(height))
-                        .foregroundStyle(Theme.cream)
-                        .padding(.horizontal, height * 0.16)
-                        .padding(.vertical, height * 0.02)
-                        .background(
-                            LinearGradient(colors: [Theme.red, Theme.red.opacity(0.75)],
-                                           startPoint: .topLeading, endPoint: .bottomTrailing),
-                            in: RoundedRectangle(cornerRadius: height * 0.20))
-                    // Play triangle tucked into the tile's corner.
-                    Image(systemName: "play.fill")
-                        .font(.system(size: height * 0.22, weight: .bold))
-                        .foregroundStyle(Theme.yellow)
-                        .padding(height * 0.06)
-                }
-                Text("TV")
-                    .font(Theme.display(height * 0.62))
-                    .foregroundStyle(Theme.ink)
-                    .padding(.horizontal, height * 0.12)
+        HStack(spacing: height * 0.18, alignment: .center) {
+            ZStack(alignment: .bottomTrailing) {
+                Text("AZ")
+                    .font(Theme.display(height))
+                    .foregroundStyle(Theme.cream)
+                    .padding(.horizontal, height * 0.16)
                     .padding(.vertical, height * 0.02)
-                    .background(Theme.yellow, in: RoundedRectangle(cornerRadius: height * 0.14))
-                    .overlay(RoundedRectangle(cornerRadius: height * 0.14)
-                        .stroke(Theme.ink.opacity(0.35), lineWidth: 1.5))
-                    .rotationEffect(.degrees(-6))
+                    .background(
+                        Theme.red,
+                        in: RoundedRectangle(cornerRadius: height * 0.20))
+                // Play triangle tucked into the tile's corner, cream.
+                Image(systemName: "play.fill")
+                    .font(.system(size: height * 0.22, weight: .bold))
+                    .foregroundStyle(Theme.cream)
+                    .padding(height * 0.06)
             }
-            Rectangle()
-                .fill(Theme.cream.opacity(0.85))
-                .frame(width: height * 1.9, height: max(2, height * 0.045))
+            Text("TV")
+                .font(Theme.display(height * 0.62))
+                .foregroundStyle(Theme.cream)
         }
         .environment(\.layoutDirection, .leftToRight)
     }

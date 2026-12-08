@@ -182,7 +182,7 @@ private struct VODGridView: View {
             VStack(alignment: .leading, spacing: px(20)) {
                 HStack(alignment: .firstTextBaseline) {
                     SectionTitle(text: category?.name ?? (kind == .movie ? "كل الأفلام" : "كل المسلسلات"), size: 52)
-                    if loaded { Sticker(text: "\(items.count)", palette: .yellow) }
+                    if loaded { Sticker(text: "\(items.count)", palette: .red) }
                 }
                 if let error {
                     MessageView(icon: "exclamationmark.triangle", title: "تعذّر التحميل", message: error) {
@@ -283,7 +283,7 @@ struct VODPosterCard: View {
         .overlay(alignment: .topLeading) {
             if showRatings, let rating = item.rating {
                 Sticker(text: "★ " + String(format: "%.1f", rating),
-                        palette: palette == .yellow ? .red : .yellow, angle: -7)
+                        palette: .red, angle: 0)
                     .padding(px(12))
             }
         }
@@ -405,7 +405,7 @@ private struct VODMovieView: View {
             resume = VODProgress.get(item.id)
             if details == nil, let account = playlist.xtreamAccount {
                 let d = await XtreamClient.movieDetails(account, id: item.id)
-                withAnimation(.easeOut(duration: 0.3)) { details = d }
+                withAnimation(.easeOut(duration: Theme.motionStandard)) { details = d }
             }
         }
     }
@@ -479,7 +479,7 @@ private struct VODSeriesView: View {
             guard episodes.isEmpty, let account = playlist.xtreamAccount else { return }
             do {
                 let (d, eps) = try await XtreamClient.seriesDetails(account, id: item.id)
-                withAnimation(.easeOut(duration: 0.3)) { details = d; episodes = eps }
+                withAnimation(.easeOut(duration: Theme.motionStandard)) { details = d; episodes = eps }
                 season = eps.first(where: { VODProgress.get($0.id) == 0 })?.season ?? eps.first?.season
             } catch {
                 self.error = error.localizedDescription

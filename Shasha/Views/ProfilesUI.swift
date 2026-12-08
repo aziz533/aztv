@@ -214,7 +214,7 @@ struct ProfileSwitcher: View {
                                 .overlay(Text(String(profile.name.prefix(1)))
                                     .font(Theme.display(34))
                                     .foregroundStyle(profile.palette.onBackground))
-                                .overlay(Circle().stroke(profiles.currentId == profile.id ? Theme.yellow : .clear, lineWidth: 4))
+                                .overlay(Circle().stroke(profiles.currentId == profile.id ? Theme.red : .clear, lineWidth: 4))
                             Text(profile.name)
                                 .font(.headline)
                                 .foregroundStyle(profiles.currentId == profile.id ? Theme.cream : .secondary)

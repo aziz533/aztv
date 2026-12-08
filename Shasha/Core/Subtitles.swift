@@ -377,8 +377,8 @@ struct SubtitleOverlayView: View {
         .frame(width: geo.size.width, height: geo.size.height)
         }
         .ignoresSafeArea()
-        .animation(.easeOut(duration: 0.12), value: renderer.current)
-        .animation(.easeOut(duration: 0.3), value: renderer.notice)
+        .animation(.easeOut(duration: Theme.motionFast), value: renderer.current)
+        .animation(.easeOut(duration: Theme.motionStandard), value: renderer.notice)
         .environment(\.layoutDirection, .rightToLeft)
         .allowsHitTesting(false)
     }

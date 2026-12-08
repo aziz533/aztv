@@ -581,7 +581,7 @@ struct DualPlayerView: View {
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
         }
         .environment(\.layoutDirection, .leftToRight)
-        .animation(.smooth(duration: 0.4), value: syncMode)
+        .animation(.smooth(duration: Theme.motionSlow), value: syncMode)
     }
 
     private func paneLabel(_ role: String, _ name: String, _ icon: String) -> some View {
@@ -657,8 +657,8 @@ struct DualPlayerView: View {
                 Label(status, systemImage: "waveform.path.ecg")
                     .font(.title3.weight(.semibold))
                     .padding(.horizontal, 30).padding(.vertical, 16)
-                    .background(Theme.yellow.opacity(0.92), in: Capsule())
-                    .foregroundStyle(Theme.ink)
+                    .background(Theme.red, in: Capsule())
+                    .foregroundStyle(.white)
                     .contentTransition(.numericText())
                     .frame(maxHeight: .infinity, alignment: .top)
                     .padding(.top, toast == nil ? 60 : 140)
@@ -744,8 +744,8 @@ struct DualPlayerView: View {
         .sheet(isPresented: $showCombos) {
             DualComboListSheet { combo in openCombo(combo) }
         }
-        .animation(.smooth(duration: 0.35), value: panelVisible)
-        .animation(.smooth(duration: 0.25), value: toast)
+        .animation(.smooth(duration: Theme.motionStandard), value: panelVisible)
+        .animation(.smooth(duration: Theme.motionStandard), value: toast)
     }
 
     private var stepText: String { String(format: "%g ث", controller.step) }
@@ -1019,12 +1019,12 @@ private struct DualControlTile: View {
         .foregroundStyle(focused ? Theme.ink : (highlight ? Theme.ink : .white))
         .background(
             RoundedRectangle(cornerRadius: 18)
-                .fill(focused ? Color.white : (highlight ? Theme.yellow : Color.white.opacity(0.12)))
+                .fill(focused ? Color.white : (highlight ? Theme.red : Color.white.opacity(0.12)))
         )
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(focused ? Theme.yellow : .clear, lineWidth: 4))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(focused ? Theme.red : .clear, lineWidth: 4))
         .scaleEffect(focused ? 1.1 : 1)
         .shadow(color: .black.opacity(focused ? 0.5 : 0), radius: 14, y: 8)
-        .animation(.easeOut(duration: 0.15), value: focused)
+        .animation(.easeOut(duration: Theme.motionFast), value: focused)
     }
 }
 

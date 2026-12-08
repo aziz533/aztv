@@ -82,7 +82,7 @@ struct GameAnswerButton<Label: View>: View {
                     .stroke(borderColor, lineWidth: isFocused ? px(6) : (mark == .none ? px(2) : px(4)))
             )
             .scaleEffect(isFocused ? 1.04 : 1.0)
-            .animation(.easeOut(duration: 0.15), value: isFocused)
+            .animation(.easeOut(duration: Theme.motionFast), value: isFocused)
         }
         .buttonStyle(.plain)
         .disabled(!enabled)

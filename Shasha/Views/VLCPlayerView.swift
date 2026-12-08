@@ -531,9 +531,9 @@ struct PlayerScreen<Model: PlayerModel>: View {
             if case .active = phase { showControls() }
         }
         #endif
-        .animation(.easeOut(duration: 0.25), value: controlsVisible)
-        .animation(.easeOut(duration: 0.25), value: optionsVisible)
-        .animation(.easeOut(duration: 0.3), value: activeSegment?.start)
+        .animation(.easeOut(duration: Theme.motionStandard), value: controlsVisible)
+        .animation(.easeOut(duration: Theme.motionStandard), value: optionsVisible)
+        .animation(.easeOut(duration: Theme.motionStandard), value: activeSegment?.start)
         .onChange(of: activeSegment?.start) { _, start in
             // Auto-skip, when the user turned it on: intro / recap /
             // preview only. Credits never auto-skip — the manual button
@@ -832,7 +832,7 @@ private struct PlayerOptionTile: View {
         .foregroundStyle(focused ? Theme.ink : .white)
         .background(RoundedRectangle(cornerRadius: px(18)).fill(focused ? Color.white : Color.white.opacity(0.12)))
         .scaleEffect(focused ? 1.08 : 1)
-        .animation(.easeOut(duration: 0.15), value: focused)
+        .animation(.easeOut(duration: Theme.motionFast), value: focused)
     }
 }
 
@@ -847,7 +847,7 @@ private struct PlayerListRow: View {
         HStack(spacing: px(16)) {
             Image(systemName: selected ? "checkmark.circle.fill" : "circle")
                 .font(.system(size: px(26)))
-                .foregroundStyle(selected ? Theme.yellow : .white.opacity(0.5))
+                .foregroundStyle(selected ? Theme.red : .white.opacity(0.5))
             VStack(alignment: .leading, spacing: px(2)) {
                 Text(title).font(.system(size: px(24), weight: .semibold)).lineLimit(1)
                 if !detail.isEmpty { Text(detail).font(.system(size: px(17))).opacity(0.7).lineLimit(1) }
@@ -858,6 +858,6 @@ private struct PlayerListRow: View {
         .foregroundStyle(focused ? Theme.ink : .white)
         .background(RoundedRectangle(cornerRadius: px(14)).fill(focused ? Color.white : Color.white.opacity(0.08)))
         .scaleEffect(focused ? 1.03 : 1)
-        .animation(.easeOut(duration: 0.15), value: focused)
+        .animation(.easeOut(duration: Theme.motionFast), value: focused)
     }
 }

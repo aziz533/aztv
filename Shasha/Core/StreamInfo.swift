@@ -378,7 +378,7 @@ struct StreamInfoPanel: View {
             VStack(alignment: .leading, spacing: px(6)) {
                 Label(title, systemImage: icon)
                     .font(.system(size: px(20), weight: .semibold))
-                    .foregroundStyle(Theme.yellow)
+                    .foregroundStyle(Theme.cream)
                 ForEach(rows, id: \.self) { row in
                     HStack(alignment: .firstTextBaseline) {
                         Text(row.label).foregroundStyle(.white.opacity(0.65))
@@ -441,7 +441,7 @@ struct StreamInfoCorner: View {
         }
         .padding(px(28))
         .environment(\.layoutDirection, .leftToRight)
-        .animation(.easeOut(duration: 0.2), value: model.visible)
+        .animation(.easeOut(duration: Theme.motionStandard), value: model.visible)
         .task { await model.run() }
     }
 }

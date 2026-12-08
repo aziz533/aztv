@@ -64,7 +64,7 @@ struct SpaceHeader: View {
                     Text("بتوقيت مكة المكرمة").font(.system(size: px(19), weight: .semibold)).foregroundStyle(.secondary)
                     Text(Self.format(ctx.date, "h:mm:ss a", .gregorian, Self.makkah)).font(.system(size: px(54), weight: .bold)).monospacedDigit()
                     Text(Self.format(ctx.date, "EEEE d MMMM yyyy", .islamicUmmAlQura, Self.makkah) + " هـ")
-                        .font(.system(size: px(21), weight: .semibold)).foregroundStyle(Theme.yellow)
+                        .font(.system(size: px(21), weight: .semibold)).foregroundStyle(Theme.cream)
                     Text(Self.format(ctx.date, "d MMMM yyyy", .gregorian, Self.makkah) + " م").font(.system(size: px(19))).foregroundStyle(.secondary)
                 }
             }
@@ -92,7 +92,7 @@ struct SpaceHeader: View {
                                 Text(p.name).font(.system(size: px(14)))
                                 Text(Self.format(p.time, "h:mm", .gregorian, place.timeZone)).font(.system(size: px(16), weight: .bold)).monospacedDigit()
                             }
-                            .foregroundStyle(p.name == next?.name ? Theme.yellow : .secondary)
+                            .foregroundStyle(p.name == next?.name ? Theme.red : .secondary)
                         }
                     }
                 }
@@ -159,10 +159,10 @@ struct ProfileEditor: View {
             VStack(alignment: .leading, spacing: px(24)) {
                 Text("اسمك ومدينتك").font(Theme.display(52)).foregroundStyle(Theme.cream)
                 TextField("اسمك", text: $name).font(.system(size: px(28))).frame(maxWidth: px(600))
-                Text("المدينة الحالية: \(place.name)\(place.country.isEmpty ? "" : "، \(place.country)")").font(.system(size: px(22))).foregroundStyle(Theme.yellow)
+                Text("المدينة الحالية: \(place.name)\(place.country.isEmpty ? "" : "، \(place.country)")").font(.system(size: px(22))).foregroundStyle(Theme.red)
                 Text("مدن سعودية").font(.system(size: px(22), weight: .bold))
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: px(240)), spacing: px(14))], alignment: .leading, spacing: px(14)) {
-                    ForEach(saudiCities) { c in Button(c.name) { place = c }.tint(c == place ? Theme.yellow : nil) }
+                    ForEach(saudiCities) { c in Button(c.name) { place = c }.tint(c == place ? Theme.red : nil) }
                 }
                 Text("أو ابحث عن أي مدينة في العالم").font(.system(size: px(22), weight: .bold))
                 TextField("اكتب اسم المدينة (عربي أو إنجليزي)", text: $query).font(.system(size: px(26))).frame(maxWidth: px(700))
@@ -279,7 +279,7 @@ struct LeagueTableCard: View {
                 HStack(spacing: px(14)) {
                     Text("\(row.rank)").font(.system(size: px(20), weight: .bold)).monospacedDigit()
                         .frame(width: px(36))
-                        .foregroundStyle(row.rank <= 4 ? Theme.yellow : .white)
+                        .foregroundStyle(row.rank <= 4 ? Theme.red : .white)
                     RemoteImage(url: row.club.logo, width: px(34), height: px(34), fit: true, placeholder: "shield")
                     Text(row.club.arabic).font(.system(size: px(21))).lineLimit(1)
                     Spacer()
@@ -307,7 +307,7 @@ struct FantasyDeadline: View {
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
                 let left = d.timeIntervalSince(ctx.date)
                 HStack(spacing: px(22)) {
-                    Image(systemName: "hourglass").font(.system(size: px(44))).foregroundStyle(Theme.yellow)
+                    Image(systemName: "hourglass").font(.system(size: px(44))).foregroundStyle(Theme.red)
                     VStack(alignment: .leading, spacing: px(4)) {
                         Text("فانتسي البريميرليغ — آخر موعد لتعديل فريقك في \(snapshot.gameweek)").font(.system(size: px(22), weight: .semibold))
                         Text(SpaceHeader.format(d, "EEEE d MMMM · h:mm a", .gregorian, TimeZone(identifier: "Asia/Riyadh")!) + " بتوقيت مكة")
@@ -345,8 +345,8 @@ struct FPLCard: View {
                     }
                     .frame(width: px(250), height: px(200))
                     if let badge {
-                        Text(badge).font(.system(size: px(20), weight: .black)).foregroundStyle(Theme.ink)
-                            .frame(width: px(46), height: px(46)).background(Theme.yellow, in: Circle()).padding(px(10))
+                        Text(badge).font(.system(size: px(20), weight: .black)).foregroundStyle(Theme.cream)
+                            .frame(width: px(46), height: px(46)).background(Theme.red, in: Circle()).padding(px(10))
                     }
                     RemoteImage(url: player.team.badge, width: px(40), height: px(40), fit: true, placeholder: "")
                         .padding(px(10))

@@ -153,6 +153,8 @@ struct RootView: View {
             if idleMinutes >= max(5, ambientMinutes) { ambientVisible = true }
         }
         .onChange(of: tab) { _, _ in idleMinutes = 0 }
+        // My Space without a server offers "فتح الإعدادات" — switch to the Settings tab.
+        .onReceive(NotificationCenter.default.publisher(for: .azOpenSettings)) { _ in tab = 4 }
         .task { await TraktService.shared.loadWatched() }
         // Phase 3 Top Shelf: keep the "continue watching" cache fresh.
         .task { await TopShelfData.refresh() }

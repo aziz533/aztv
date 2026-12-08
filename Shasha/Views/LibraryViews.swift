@@ -122,7 +122,7 @@ struct LibraryGridView: View {
             VStack(alignment: .leading, spacing: px(20)) {
                 HStack(alignment: .firstTextBaseline) {
                     SectionTitle(text: HomeLayout.arabicName(library.name), size: 52)
-                    if total != Int.max { Sticker(text: "\(total)", palette: .yellow) }
+                    if total != Int.max { Sticker(text: "\(total)", palette: .red) }
                 }
                 controls
                 if let error, items.isEmpty {
@@ -226,7 +226,7 @@ struct LibraryListRow: View {
                 if let rank {
                     Text("\(rank)")
                         .font(Theme.display(64))
-                        .foregroundStyle(rank <= 3 ? Theme.yellow : Theme.cream)
+                        .foregroundStyle(rank <= 3 ? Theme.red : Theme.cream)
                         .frame(width: px(90))
                 }
                 ArabicItemPoster(item: item, client: client, size: CGSize(width: px(110), height: px(165)))

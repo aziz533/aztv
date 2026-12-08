@@ -116,7 +116,7 @@ function tableCard(league, rows) {
 
 function fplCard(p, extra) {
   return el('div.card.f', { tabindex: -1, style: { width: '24rem' } }, [
-    el('div', { style: { height: '17rem', background: '#2942db', display: 'flex', justifyContent: 'center', alignItems: 'flex-end' } }, logoImg(p.photo, '14rem')),
+    el('div', { style: { height: '17rem', background: '#33302f', display: 'flex', justifyContent: 'center', alignItems: 'flex-end' } }, logoImg(p.photo, '14rem')),
     el('div', { style: { padding: '1.2rem' } }, [
       el('div', { style: { fontWeight: 800, fontSize: '2.3rem' }, text: p.web }),
       el('div.muted', { style: { fontSize: '1.8rem' }, text: p.team.arabic + ' · ' + p.posAr }),
@@ -176,7 +176,7 @@ AZ.screens.myspace = function () {
           var all = [{ id: '', name: 'العائلة', pin: '', color: '#e6332a' }].concat(AZ.store.profiles());
           all.forEach(function (p) {
             m.appendChild(el('div.item-line.f', { tabindex: -1, onclick: function () { pick(p); } }, [
-              el('div', { style: { width: '3.4rem', height: '3.4rem', borderRadius: '50%', background: p.color || '#2942db', flex: 'none' } }),
+              el('div', { style: { width: '3.4rem', height: '3.4rem', borderRadius: '50%', background: p.color || '#e6332a', flex: 'none' } }),
               el('div.grow', { text: p.name + (p.id === active ? ' ✓' : '') + (p.pin ? '  🔒' : '') })
             ]));
           });
@@ -247,9 +247,9 @@ AZ.screens.myspace = function () {
       } }, [
         el('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' } }, [
           el('div', { style: { fontWeight: 900, fontSize: '2.8rem' }, text: g.ar }),
-          el('div', { dir: 'ltr', style: { fontWeight: 900, fontSize: '1.7rem', color: '#f5c21a' }, text: g.title })]),
+          el('div', { dir: 'ltr', style: { fontWeight: 900, fontSize: '1.7rem', color: '#f2ebdb' }, text: g.title })]),
         el('div.muted', { style: { fontSize: '1.7rem', marginTop: '.8rem', minHeight: '7.5rem', lineHeight: 1.45 }, text: g.about }),
-        el('div', { style: { fontSize: '1.5rem', marginTop: '.6rem', color: '#8fa3ff' }, text: g.phone ? '📱 تحكم من الجوال' : g.party ? '👥 للعب جماعي' : '⏱ ' + g.min + ' دقائق' })
+        el('div', { style: { fontSize: '1.5rem', marginTop: '.6rem', color: '#f2ebdb' }, text: g.phone ? '📱 تحكم من الجوال' : g.party ? '👥 للعب جماعي' : '⏱ ' + g.min + ' دقائق' })
       ]));
     });
 
@@ -355,7 +355,7 @@ AZ.games = (function () {
           var cell = el('div.f', { tabindex: -1, onclick: function () { selected = idx; draw(); setTimeout(function () { var i = $('input', box); if (i) AZ.nav.focus(i); }, 0); },
             style: { width: '25rem', height: '15rem', borderRadius: '1.4rem', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
               background: a ? 'rgba(40,160,80,.35)' : hint ? 'rgba(255,255,255,.12)' : 'rgba(255,255,255,.05)',
-              border: '.5rem solid ' + (a ? '#2a2' : wrong[idx] ? '#e6332a' : selected === idx ? '#f5c21a' : 'transparent') } },
+              border: '.5rem solid ' + (a ? '#2a2' : wrong[idx] ? '#e6332a' : selected === idx ? '#e6332a' : 'transparent') } },
             p ? [logoImg(p.photo, '8rem'), el('div', { style: { fontWeight: 800, fontSize: '1.9rem' }, text: p.web })] : [el('div.muted', { style: { fontSize: '4rem' }, text: '+' })]);
           line.appendChild(cell);
         })(r * 3 + c);
@@ -363,7 +363,7 @@ AZ.games = (function () {
       var side = g.appendChild(el('div', { style: { width: '60rem' } }));
       side.appendChild(el('div', { style: { fontSize: '3.4rem', fontWeight: 900, marginBottom: '2rem' }, text: 'الصح: ' + Object.keys(answers).length + ' / ٩' }));
       if (selected !== null) {
-        side.appendChild(el('div', { style: { color: '#f5c21a', fontSize: '2.2rem', marginBottom: '1.4rem' }, text: 'الخانة: ' + rows[Math.floor(selected / 3)].arabic + ' + ' + cols[selected % 3][0] }));
+        side.appendChild(el('div', { style: { color: '#f2ebdb', fontSize: '2.2rem', marginBottom: '1.4rem' }, text: 'الخانة: ' + rows[Math.floor(selected / 3)].arabic + ' + ' + cols[selected % 3][0] }));
         side.appendChild(picker(players, 'اكتب اسم اللاعب (إنجليزي)', function (p) {
           if (valid(p, selected) && used.indexOf(p.id) < 0) { answers[selected] = p; delete wrong[selected]; selected = null; }
           else { wrong[selected] = true; AZ.toast('خطأ — جرّب لاعباً آخر'); }
@@ -386,7 +386,7 @@ AZ.games = (function () {
         el('div', { style: { display: 'flex', justifyContent: 'center' } }, logoImg(p.photo, '22rem')),
         el('div', { style: { fontSize: '3.2rem', fontWeight: 800 }, text: p.web }),
         el('div.muted', { style: { fontSize: '2rem' }, text: p.team.arabic + ' · ' + p.posAr }),
-        el('div', { style: { fontSize: '4.6rem', fontWeight: 900, color: show ? '#8fa3ff' : '#fff' }, text: show ? p.points + ' نقطة' : '؟' })
+        el('div', { style: { fontSize: '4.6rem', fontWeight: 900, color: show ? '#f2ebdb' : '#fff' }, text: show ? p.points + ' نقطة' : '؟' })
       ]);
     }
     function guess(higher) {
@@ -402,7 +402,7 @@ AZ.games = (function () {
     function draw() {
       clear(box);
       box.appendChild(el('div', { style: { textAlign: 'center', fontSize: '2.8rem', marginBottom: '2rem' }, text: 'أيهم جمع نقاط فانتسي أكثر هذا الموسم؟' }));
-      box.appendChild(el('div', { style: { display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '6rem' } }, [card(current, true), el('div', { style: { fontSize: '5rem', fontWeight: 900, color: '#f5c21a' }, text: 'VS' }), card(next, reveal)]));
+      box.appendChild(el('div', { style: { display: 'flex', justifyContent: 'center', alignItems: 'center', gap: '6rem' } }, [card(current, true), el('div', { style: { fontSize: '5rem', fontWeight: 900, color: '#f2ebdb' }, text: 'VS' }), card(next, reveal)]));
       var bar = box.appendChild(el('div', { style: { textAlign: 'center', marginTop: '3rem' } }));
       if (lost) {
         bar.appendChild(el('div', { style: { color: '#e6332a', fontSize: '3rem', fontWeight: 900, marginBottom: '2rem' }, text: 'خسرت! السلسلة: ' + streak + ' · أفضل نتيجة: ' + best }));
@@ -504,7 +504,7 @@ AZ.games = (function () {
         render: function (n) {
           var scroll = n.appendChild(el('div.scroll.sy', { 'data-region': 'content' }));
           scroll.appendChild(el('div', { style: { display: 'flex', alignItems: 'baseline', gap: '2rem' } }, [el('h1', { text: g.ar }),
-            el('div', { dir: 'ltr', style: { fontWeight: 900, fontSize: '2.6rem', color: '#f5c21a' }, text: g.title })]));
+            el('div', { dir: 'ltr', style: { fontWeight: 900, fontSize: '2.6rem', color: '#f2ebdb' }, text: g.title })]));
           var box = scroll.appendChild(el('div'));
           var old = { hl: hlGame, badge: badgeGame, scout: scoutGame, phone: function (box) { AZ.quiz.phoneScreen(box); } };
           if (old[id]) old[id](box, f); else AZ.quiz.games[id](box);

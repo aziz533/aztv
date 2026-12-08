@@ -72,7 +72,8 @@ AZ.json = function (url, opts) {
 };
 
 /* Stable colour per name (same palette as the Apple TV app). */
-AZ.palettes = [['#e6332a', '#f2ebdb'], ['#2942db', '#f2ebdb'], ['#f5c21a', '#0f0f12'], ['#f2ebdb', '#e6332a']];
+/* Phase 8 — placeholder palettes in red/neutral only (was red/cobalt/yellow/cream). */
+AZ.palettes = [['#e6332a', '#f2ebdb'], ['#7a1f1b', '#f2ebdb'], ['#33302f', '#f2ebdb'], ['#f2ebdb', '#e6332a']];
 AZ.paletteFor = function (key) {
   var sum = 0, s = String(key || '');
   for (var i = 0; i < s.length; i++) sum = (sum * 31 + s.charCodeAt(i)) & 0x7fffffff;

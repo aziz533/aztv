@@ -151,7 +151,7 @@ struct FormatBadge: View {
 
     private var colors: (bg: AnyShapeStyle, fg: Color) {
         switch kind {
-        case .resolution: return (AnyShapeStyle(Theme.yellow), Theme.ink)
+        case .resolution: return (AnyShapeStyle(Theme.red), .white)
         case .dolbyVision: return (AnyShapeStyle(LinearGradient(colors: [Color(red: 0.42, green: 0.1, blue: 0.75), Color(red: 0.12, green: 0.05, blue: 0.3)], startPoint: .leading, endPoint: .trailing)), .white)
         case .hdr: return (AnyShapeStyle(LinearGradient(colors: [Color(red: 1, green: 0.55, blue: 0.1), Theme.red], startPoint: .leading, endPoint: .trailing)), .white)
         case .codec: return (AnyShapeStyle(Theme.cobalt), .white)
@@ -317,7 +317,7 @@ struct SourcePickerView: View {
                 group.addTask { (s.id, await client.probe(s.source, itemId: item.id)) }
             }
             for await (id, ok) in group {
-                withAnimation(.easeOut(duration: 0.2)) { health[id] = ok }
+                withAnimation(.easeOut(duration: Theme.motionStandard)) { health[id] = ok }
             }
         }
     }
@@ -364,7 +364,7 @@ private struct SourceCard: View {
             if !summary.scoreReasons.isEmpty {
                 Text("الترتيب: " + summary.scoreReasons.joined(separator: " · "))
                     .font(.system(size: px(19), weight: .semibold))
-                    .foregroundStyle(Theme.yellow)
+                    .foregroundStyle(Theme.cream)
                     .lineLimit(1)
             }
             FlowRow(spacing: px(12)) {

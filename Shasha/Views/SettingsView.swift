@@ -49,6 +49,11 @@ struct SettingsView: View {
     @State private var showImportSheet = false
     @State private var importCode = ""
     @State private var importMessage: String?
+    /// Phase 8 progressive disclosure: the advanced groups in Settings
+    /// start collapsed; the essentials stay visible.
+    @State private var showAdvancedAppearance = false
+    @State private var showAdvancedPlayback = false
+    @State private var showOnlineSubtitleKeys = false
     /// "" = never chosen: Advanced for users who already use Trakt/TMDb,
     /// Essential for a brand-new user (see settingsMode below).
     @AppStorage(SettingsKey.settingsMode) private var settingsModeRaw = ""
@@ -108,9 +113,9 @@ struct SettingsView: View {
         }
         var color: Color {
             switch self {
-            case .accounts: return Theme.cobalt
+            case .accounts: return Theme.red
             case .links: return Theme.red
-            case .library: return Theme.yellow
+            case .library: return Theme.paper
             case .subtitles: return Color(red: 0.2, green: 0.65, blue: 0.45)
             case .playback: return Color(red: 0.55, green: 0.3, blue: 0.85)
             case .about: return .gray
@@ -337,7 +342,7 @@ struct SettingsView: View {
                 if let code = trakt.pendingCode {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("افتح \(trakt.pendingURL ?? "trakt.tv/activate") وأدخل الرمز:")
-                        Text(code).font(Theme.display(64)).foregroundStyle(Theme.yellow)
+                        Text(code).font(Theme.display(64)).foregroundStyle(Theme.red)
                             .environment(\.layoutDirection, .leftToRight)
                         Button("إلغاء") { trakt.cancelLink() }
                     }
@@ -379,14 +384,18 @@ struct SettingsView: View {
             Text(AppTheme(rawValue: appThemeRaw)?.detail ?? "")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Picker("شكل البوسترات", selection: $posterStyle) {
-                ForEach(PosterStyle.allCases) { Text($0.label).tag($0.rawValue) }
+            // Phase 8: poster shape/size and the per-poster toggles are
+            // advanced appearance — collapsed by default, theme stays out.
+            DisclosureGroup("خيارات متقدمة", isExpanded: $showAdvancedAppearance) {
+                Picker("شكل البوسترات", selection: $posterStyle) {
+                    ForEach(PosterStyle.allCases) { Text($0.label).tag($0.rawValue) }
+                }
+                Picker("حجم البوسترات", selection: $posterSize) {
+                    ForEach(PosterSize.allCases) { Text($0.label).tag($0.rawValue) }
+                }
+                Toggle("إظهار العنوان تحت البوستر", isOn: $showTitles)
+                Toggle("إظهار التقييم على البوستر", isOn: $showRatings)
             }
-            Picker("حجم البوسترات", selection: $posterSize) {
-                ForEach(PosterSize.allCases) { Text($0.label).tag($0.rawValue) }
-            }
-            Toggle("إظهار العنوان تحت البوستر", isOn: $showTitles)
-            Toggle("إظهار التقييم على البوستر", isOn: $showRatings)
         } header: {
             Text("المظهر")
         }
@@ -478,31 +487,34 @@ struct SettingsView: View {
         }
         // Online subtitle keys are Advanced-only: Essential mode keeps the
         // local subtitle folder and size, which is all a new user needs.
+        // Phase 8: API keys are developer options — collapsed by default.
         if isAdvanced {
             Section {
-                SecureField("مفتاح SubDL (الأقوى للعربي) — subdl.com", text: $subdlKey)
-            SecureField("مفتاح OpenSubtitles.com — opensubtitles.com/consumers", text: $openSubsKey)
-            SecureField("مفتاح Wyzie Subs — sub.wyzie.io/redeem", text: $wyzieKey)
-            Button("حفظ واختبار (فيلم Inception)") {
-                Keychain.set(subdlKey.trimmingCharacters(in: .whitespacesAndNewlines), for: OnlineSubtitleKeys.subdl)
-                Keychain.set(openSubsKey.trimmingCharacters(in: .whitespacesAndNewlines), for: OnlineSubtitleKeys.openSubtitles)
-                Keychain.set(wyzieKey.trimmingCharacters(in: .whitespacesAndNewlines), for: OnlineSubtitleKeys.wyzie)
-                onlineSubsMessage = "جارٍ الاختبار…"
-                Task {
-                    let q = OnlineSubtitleQuery(imdb: "tt1375666")
-                    async let a = OnlineSubtitles.subdl(q)
-                    async let b = OnlineSubtitles.openSubtitles(q)
-                    async let c = OnlineSubtitles.wyzie(q)
-                    async let d = OnlineSubtitles.stremio(q)
-                    async let e = OnlineSubtitles.ourSubtitles(q)
-                    let (sa, sb, sc, sd, se) = await (a.count, b.count, c.count, d.count, e.count)
-                    func mark(_ n: Int, _ hasKey: Bool) -> String { !hasKey ? "بدون مفتاح" : n > 0 ? "✓ \(n)" : "✗ لا نتائج — تأكد من المفتاح" }
-                    onlineSubsMessage = "SubDL: \(mark(sa, !subdlKey.isEmpty))\nOpenSubtitles.com: \(mark(sb, !openSubsKey.isEmpty))\nWyzie: \(mark(sc, !wyzieKey.isEmpty))\nOurSubtitles (مجاني): \(se > 0 ? "✓ \(se)" : "لا نتائج")\nالمصدر المجاني: \(sd > 0 ? "✓ \(sd)" : "لا نتائج")"
+                DisclosureGroup("مفاتيح الترجمة من الإنترنت (متقدم)", isExpanded: $showOnlineSubtitleKeys) {
+                    SecureField("مفتاح SubDL (الأقوى للعربي) — subdl.com", text: $subdlKey)
+                    SecureField("مفتاح OpenSubtitles.com — opensubtitles.com/consumers", text: $openSubsKey)
+                    SecureField("مفتاح Wyzie Subs — sub.wyzie.io/redeem", text: $wyzieKey)
+                    Button("حفظ واختبار (فيلم Inception)") {
+                        Keychain.set(subdlKey.trimmingCharacters(in: .whitespacesAndNewlines), for: OnlineSubtitleKeys.subdl)
+                        Keychain.set(openSubsKey.trimmingCharacters(in: .whitespacesAndNewlines), for: OnlineSubtitleKeys.openSubtitles)
+                        Keychain.set(wyzieKey.trimmingCharacters(in: .whitespacesAndNewlines), for: OnlineSubtitleKeys.wyzie)
+                        onlineSubsMessage = "جارٍ الاختبار…"
+                        Task {
+                            let q = OnlineSubtitleQuery(imdb: "tt1375666")
+                            async let a = OnlineSubtitles.subdl(q)
+                            async let b = OnlineSubtitles.openSubtitles(q)
+                            async let c = OnlineSubtitles.wyzie(q)
+                            async let d = OnlineSubtitles.stremio(q)
+                            async let e = OnlineSubtitles.ourSubtitles(q)
+                            let (sa, sb, sc, sd, se) = await (a.count, b.count, c.count, d.count, e.count)
+                            func mark(_ n: Int, _ hasKey: Bool) -> String { !hasKey ? "بدون مفتاح" : n > 0 ? "✓ \(n)" : "✗ لا نتائج — تأكد من المفتاح" }
+                            onlineSubsMessage = "SubDL: \(mark(sa, !subdlKey.isEmpty))\nOpenSubtitles.com: \(mark(sb, !openSubsKey.isEmpty))\nWyzie: \(mark(sc, !wyzieKey.isEmpty))\nOurSubtitles (مجاني): \(se > 0 ? "✓ \(se)" : "لا نتائج")\nالمصدر المجاني: \(sd > 0 ? "✓ \(sd)" : "لا نتائج")"
+                        }
+                    }
+                    if let onlineSubsMessage { Text(onlineSubsMessage).font(.caption) }
+                    Text("عندما لا يجد التطبيق ترجمة عربية في سيرفرك (أو ليعطيك خيارات أكثر) يبحث في هذه المواقع ويختار الأنسب لتوقيت نسختك. المفاتيح مجانية. OpenSubtitles.com له حد يومي للتنزيل فيُستخدم فقط إذا لم يجد الباقي شيئًا.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
-            }
-            if let onlineSubsMessage { Text(onlineSubsMessage).font(.caption) }
-            Text("عندما لا يجد التطبيق ترجمة عربية في سيرفرك (أو ليعطيك خيارات أكثر) يبحث في هذه المواقع ويختار الأنسب لتوقيت نسختك. المفاتيح مجانية. OpenSubtitles.com له حد يومي للتنزيل فيُستخدم فقط إذا لم يجد الباقي شيئًا.")
-                .font(.caption).foregroundStyle(.secondary)
         } header: {
             Text("ترجمة عربية من الإنترنت")
         }
@@ -526,21 +538,25 @@ struct SettingsView: View {
                 }
             }
             Toggle("مطابقة الشاشة للفيديو (4K، HDR، Dolby Vision، معدل الإطارات)", isOn: $matchContent)
-            Toggle("تمرير الصوت إلى جهاز الاستقبال (Dolby Digital / Atmos)", isOn: $audioPassthrough)
-            Text("مفعّل: يصل الصوت الرقمي إلى جهاز الاستقبال دون فك ترميز، فيسمع Atmos كما هو. متوقف: يفك النظام الترميز إلى PCM متعدد القنوات. على Mac بلا جهاز صوت خارجي لا فرق يُسمع — السماعات الداخلية تستقبل PCM دائماً.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            Toggle("إظهار شارة الجودة أعلى اليسار أثناء التشغيل", isOn: $showQualityBadge)
-            Text("الشارة تعرض ما يُشغَّل فعلاً (الدقة، HDR، معدل الإطارات، الترميز، Atmos، مباشر أم محوّل) — لا ما هو مكتوب في البيانات فقط.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            // Phase 3 auto-skip (off by default): intro / recap / preview
-            // jump past on their own. Credits never auto-skip. Positions
-            // come from IntroDB (no key) first, then the Jellyfin server.
-            Toggle("تخطي المقدمة والملخص تلقائياً", isOn: $autoSkipSegments)
-            Text("يعمل مع زر التخطي اليدوي نفسه — إن لم تتوفر مواضع المقاطع لعنوان ما، لا يحدث شيء. الخاتمة لا تُتخطى تلقائياً أبداً.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
+            // Phase 8: passthrough, the quality badge and auto-skip are
+            // advanced playback — collapsed by default.
+            DisclosureGroup("خيارات متقدمة", isExpanded: $showAdvancedPlayback) {
+                Toggle("تمرير الصوت إلى جهاز الاستقبال (Dolby Digital / Atmos)", isOn: $audioPassthrough)
+                Text("مفعّل: يصل الصوت الرقمي إلى جهاز الاستقبال دون فك ترميز، فيسمع Atmos كما هو. متوقف: يفك النظام الترميز إلى PCM متعدد القنوات. على Mac بلا جهاز صوت خارجي لا فرق يُسمع — السماعات الداخلية تستقبل PCM دائماً.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Toggle("إظهار شارة الجودة أعلى اليسار أثناء التشغيل", isOn: $showQualityBadge)
+                Text("الشارة تعرض ما يُشغَّل فعلاً (الدقة، HDR، معدل الإطارات، الترميز، Atmos، مباشر أم محوّل) — لا ما هو مكتوب في البيانات فقط.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                // Phase 3 auto-skip (off by default): intro / recap / preview
+                // jump past on their own. Credits never auto-skip. Positions
+                // come from IntroDB (no key) first, then the Jellyfin server.
+                Toggle("تخطي المقدمة والملخص تلقائياً", isOn: $autoSkipSegments)
+                Text("يعمل مع زر التخطي اليدوي نفسه — إن لم تتوفر مواضع المقاطع لعنوان ما، لا يحدث شيء. الخاتمة لا تُتخطى تلقائياً أبداً.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             Text("لتتحوّل الشاشة تلقائيًا: في إعدادات Apple TV ← الفيديو والصوت ← مطابقة المحتوى، فعّل «النطاق الديناميكي» و«معدل الإطارات».")
                 .font(.caption)
                 .foregroundStyle(.secondary)

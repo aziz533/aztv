@@ -9,15 +9,27 @@ enum Route: Hashable {
 
 struct RouteView: View {
     let route: Route
-    let client: JellyfinClient
+    /// nil when no Jellyfin server is linked (e.g. My Space without a
+    /// session): server-backed destinations show a message instead of
+    /// crashing. `.tmdb` already accepts a nil client (TMDBResolveView).
+    let client: JellyfinClient?
 
     var body: some View {
         switch route {
-        case .item(let item): ItemDetailView(item: item, client: client)
-        case .library(let library): LibraryGridView(library: library, client: client)
+        case .item(let item):
+            if let client { ItemDetailView(item: item, client: client) }
+            else { noServer }
+        case .library(let library):
+            if let client { LibraryGridView(library: library, client: client) }
+            else { noServer }
         case .tmdb(let title): TMDBResolveView(title: title, client: client)
         case .curated(let source): CuratedListView(source: source)
         }
+    }
+
+    private var noServer: some View {
+        MessageView(icon: "server.rack", title: "يلزم سيرفر",
+                    message: "أضف سيرفر Jellyfin من الإعدادات لعرض هذا المحتوى.")
     }
 }
 
@@ -113,7 +125,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
     /// Small swatch colours for the picker preview.
     var swatches: [Color] {
         switch self {
-        case .editorial: return [Theme.red, Theme.yellow, Theme.cream]
+        case .editorial: return [Theme.red, Theme.cream, Theme.paper]
         case .cinema: return [.black, .white, Theme.red]
         case .midnight: return [Color(red: 0.07, green: 0.10, blue: 0.22), Theme.cobalt, Color(red: 0.45, green: 0.75, blue: 1.0)]
         }
@@ -251,7 +263,7 @@ struct RemoteImage: View {
             let loaded = await ImagePipeline.shared.load(url, maxPixel: maxPixel)
             // A newer link (e.g. the Arabic poster) replaced this one while it loaded: keep the newer image.
             guard !Task.isCancelled else { return }
-            withAnimation(.easeOut(duration: 0.25)) { image = loaded }
+            withAnimation(.easeOut(duration: Theme.motionStandard)) { image = loaded }
         }
     }
 }
@@ -413,7 +425,7 @@ struct ItemCard: View {
         .overlay(alignment: .topLeading) {
             if showRatings, let rating = item.rating {
                 Sticker(text: "★ " + String(format: "%.1f", rating),
-                        palette: palette == .yellow ? .red : .yellow, angle: -7)
+                        palette: .red, angle: 0)
                     .padding(12)
             }
         }
@@ -421,10 +433,10 @@ struct ItemCard: View {
             if item.userData?.played == true {
                 Image(systemName: "checkmark.circle.fill")
                     .font(.title3)
-                    .foregroundStyle(Theme.ink, Theme.yellow)
+                    .foregroundStyle(Theme.ink, Theme.cream)
                     .padding(10)
             } else if let unplayed = item.userData?.unplayedItemCount, unplayed > 0, item.isSeries {
-                Sticker(text: "\(unplayed)", palette: .red, angle: 5).padding(10)
+                Sticker(text: "\(unplayed)", palette: .red, angle: 0).padding(10)
             }
         }
     }

@@ -921,7 +921,7 @@ AZ.screens.library = function () {
           AZ.jf.latest(v).then(function (items) {
             var nodes = (items || []).map(function (it) { return jfCard(it, false); });
             nodes.push(el('div.card.f', { tabindex: -1, onclick: function () { AZ.ui.push(AZ.screens.jfView(v)); } },
-              el('div.img', null, el('div.ph', { style: { background: '#2942db', color: '#f2ebdb' }, text: 'عرض الكل ←' }))));
+              el('div.img', null, el('div.ph', { style: { background: '#e6332a', color: '#f2ebdb' }, text: 'عرض الكل ←' }))));
             holder.appendChild(AZ.ui.row(v.Name, nodes));
           }).catch(function () { });
         });
@@ -1208,12 +1208,16 @@ AZ.screens.settings = function () {
       })] : [el('div.btn.f', { tabindex: -1, text: '+ إضافة سيرفر Jellyfin', onclick: addJellyfin })]));
 
     var s = AZ.store.settings();
-    var opts = [
-      line('صيغة البث المباشر: ' + (s.liveFormat === 'm3u8' ? 'HLS (m3u8)' : 'MPEG-TS (ts)'), 'جرّب الصيغة الأخرى إذا لم تعمل القنوات', function () {
-        s.liveFormat = s.liveFormat === 'm3u8' ? 'ts' : 'm3u8'; AZ.store.saveSettings(s); AZ.channels.reset(); build();
-      })
-    ];
-    if (AZ.platform === 'android') opts.push(line('المشغل: ' + (s.player === 'external' ? 'مشغل خارجي (VLC / MX Player)' : 'المشغل المدمج'), 'اضغط للتبديل', function () {
+    /* Phase 8 — progressive disclosure: the essentials stay visible in
+       «التشغيل» and «المظهر والخلفية»; developer, diagnostic and rarely
+       used options go into the collapsed «خيارات متقدمة» section below
+       (open/closed state saved in settings.showAdvanced). */
+    var opts = [];
+    var adv = [];
+    adv.push(line('صيغة البث المباشر: ' + (s.liveFormat === 'm3u8' ? 'HLS (m3u8)' : 'MPEG-TS (ts)'), 'جرّب الصيغة الأخرى إذا لم تعمل القنوات', function () {
+      s.liveFormat = s.liveFormat === 'm3u8' ? 'ts' : 'm3u8'; AZ.store.saveSettings(s); AZ.channels.reset(); build();
+    }));
+    if (AZ.platform === 'android') adv.push(line('المشغل: ' + (s.player === 'external' ? 'مشغل خارجي (VLC / MX Player)' : 'المشغل المدمج'), 'اضغط للتبديل', function () {
       s.player = s.player === 'external' ? 'internal' : 'external'; AZ.store.saveSettings(s); build();
     }));
     /* Phase 5 — the player: quality settings that really do something. */
@@ -1223,10 +1227,10 @@ AZ.screens.settings = function () {
       var i = qOrder.indexOf(s.pictureQuality);
       s.pictureQuality = qOrder[(i + 1) % qOrder.length]; AZ.store.saveSettings(s); build();
     }));
-    opts.push(line('مطابقة معدل الإطارات: ' + (s.frameRate === 'off' ? 'مطفأة' : 'تلقائي'), 'يغيّر التلفزيون تردده لمطابقة الفيديو (24/25/50/60) بدل تحويله — Android TV فقط؛ صفحة الويب لا تملك هذه الإمكانية', function () {
+    adv.push(line('مطابقة معدل الإطارات: ' + (s.frameRate === 'off' ? 'مطفأة' : 'تلقائي'), 'يغيّر التلفزيون تردده لمطابقة الفيديو (24/25/50/60) بدل تحويله — Android TV فقط؛ صفحة الويب لا تملك هذه الإمكانية', function () {
       s.frameRate = s.frameRate === 'off' ? 'auto' : 'off'; AZ.store.saveSettings(s); build();
     }));
-    if (AZ.platform === 'android') opts.push(line('تمرير الصوت: ' + (s.audioPassthrough === false ? 'مطفأ' : 'مفعّل'), 'يمرر Dolby Atmos و Dolby Digital إلى جهاز الصوت عبر HDMI — يحتاج تلفزيوناً وجهاز صوت يدعمانه، وإلا يفك المشغل الصوت بنفسه', function () {
+    if (AZ.platform === 'android') adv.push(line('تمرير الصوت: ' + (s.audioPassthrough === false ? 'مطفأ' : 'مفعّل'), 'يمرر Dolby Atmos و Dolby Digital إلى جهاز الصوت عبر HDMI — يحتاج تلفزيوناً وجهاز صوت يدعمانه، وإلا يفك المشغل الصوت بنفسه', function () {
       s.audioPassthrough = s.audioPassthrough === false; AZ.store.saveSettings(s); build();
     }));
     opts.push(line('الترجمة العربية: ' + (s.subs === 'off' ? 'مطفأة' : 'تعمل تلقائياً'), 'تبحث في Jellyfin ومجلد الترجمات وبجانب ملف الفيديو', function () {
@@ -1235,8 +1239,8 @@ AZ.screens.settings = function () {
     var folder = AZ.ui.field('مجلد الترجمات على سيرفرك (اختياري)، مثل http://192.168.1.10/subs', s.subFolder || '', { ltr: true });
     folder.input.addEventListener('change', function () { s.subFolder = folder.input.value.trim(); AZ.store.saveSettings(s); AZ.toast('تم حفظ مجلد الترجمات'); });
     folder.input.addEventListener('blur', function () { if ((s.subFolder || '') !== folder.input.value.trim()) { s.subFolder = folder.input.value.trim(); AZ.store.saveSettings(s); } });
-    opts.push(folder.node);
-    opts.push(line('مسح سجل المشاهدة', 'يحذف قائمة «متابعة المشاهدة» من هذه الشاشة', function () {
+    adv.push(folder.node);
+    adv.push(line('مسح سجل المشاهدة', 'يحذف قائمة «متابعة المشاهدة» من هذه الشاشة', function () {
       AZ.ui.confirm('مسح سجل المشاهدة؟', 'مسح', function () { AZ.store.set('progress', {}); AZ.toast('تم المسح'); });
     }));
     scroll.appendChild(section('التشغيل', opts));
@@ -1269,19 +1273,25 @@ AZ.screens.settings = function () {
       s.heroStyle = heroStyleOrder[(i + 1) % heroStyleOrder.length];
       AZ.store.saveSettings(s); build();
     }));
-    appearance.push(line('حركة الخلفية: ' + (s.heroMotion ? 'مفعّلة' : 'مطفأة'), 'تقريب بطيء (Ken Burns) على صورة Hero — أطفئها إن أزعجتك الحركة', function () {
+    adv.push(line('حركة الخلفية: ' + (s.heroMotion ? 'مفعّلة' : 'مطفأة'), 'تقريب بطيء (Ken Burns) على صورة Hero — أطفئها إن أزعجتك الحركة', function () {
       s.heroMotion = !s.heroMotion; AZ.store.saveSettings(s); build();
     }));
-    appearance.push(line('تريلر Hero: ' + (s.heroTrailer ? 'مفعّل' : 'مطفأ'), 'تريلر صامت بعد ثانيتين — فقط للعناوين التي لها تريلر محلي على سيرفر Jellyfin، وإلا تبقى صورة Ken Burns', function () {
+    adv.push(line('تريلر Hero: ' + (s.heroTrailer ? 'مفعّل' : 'مطفأ'), 'تريلر صامت بعد ثانيتين — فقط للعناوين التي لها تريلر محلي على سيرفر Jellyfin، وإلا تبقى صورة Ken Burns', function () {
       s.heroTrailer = !s.heroTrailer; AZ.store.saveSettings(s); build();
     }));
-    appearance.push(line('الوضع المحيطي: ' + (s.ambient ? 'مفعّل' : 'مطفأ'), 'بعد 90 ثانية بلا استخدام، يعرض التلفزيون شرائح هادئة من بوستراتك مع الساعة — أي زر يوقفه', function () {
+    adv.push(line('الوضع المحيطي: ' + (s.ambient ? 'مفعّل' : 'مطفأ'), 'بعد 90 ثانية بلا استخدام، يعرض التلفزيون شرائح هادئة من بوستراتك مع الساعة — أي زر يوقفه', function () {
       s.ambient = !s.ambient; AZ.store.saveSettings(s); build();
     }));
     appearance.push(line('تخطي المقدمة: ' + (s.skipIntro ? 'مفعّل' : 'مطفأ'), 'أثناء المشاهدة: الزر الأخضر يتخطى المقدمة (من فصول Jellyfin إن وُجدت، وإلا قفزة 1:25)، والأصفر يتخطى النهاية', function () {
       s.skipIntro = !s.skipIntro; AZ.store.saveSettings(s); build();
     }));
     scroll.appendChild(section('المظهر والخلفية', appearance));
+    var advOpen = !!s.showAdvanced;
+    var advKids = [line(advOpen ? 'إخفاء الخيارات المتقدمة ▲' : 'عرض الخيارات المتقدمة ▼', 'خيارات المطوّر والتشخيص والخيارات النادرة — صيغة البث، المشغل الخارجي، مطابقة الإطارات، تمرير الصوت، مجلد الترجمات، حركة الخلفية والتريلر والوضع المحيطي', function () {
+      s.showAdvanced = !s.showAdvanced; AZ.store.saveSettings(s); build();
+    })];
+    if (advOpen) advKids = advKids.concat(adv);
+    scroll.appendChild(section('خيارات متقدمة', advKids));
     /* Phase 3 — share setup as a code (Strand-style Share Setup, text-based).
        Phase 4: the same code is also drawn as a QR (pure-JS encoder in
        qr.js, no library). A QR holds at most 271 bytes, so a full setup code

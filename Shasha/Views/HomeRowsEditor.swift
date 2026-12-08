@@ -106,7 +106,7 @@ struct HomeRowsEditor: View {
     private func move(_ index: Int, by delta: Int) {
         let target = index + delta
         guard rows.indices.contains(target) else { return }
-        withAnimation(.easeOut(duration: 0.2)) { rows.swapAt(index, target) }
+        withAnimation(.easeOut(duration: Theme.motionStandard)) { rows.swapAt(index, target) }
         save()
     }
 

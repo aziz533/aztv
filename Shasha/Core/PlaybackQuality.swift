@@ -228,9 +228,9 @@ struct QualityBadgeView: View {
             ForEach(Array(quality.chips.enumerated()), id: \.offset) { _, chip in
                 Text(chip)
                     .font(.system(size: px(19), weight: .heavy))
-                    .foregroundStyle(chip == "4K UHD" || chip == "Dolby Vision" ? Theme.ink : .white)
+                    .foregroundStyle(chip == "4K UHD" ? .white : chip == "Dolby Vision" ? Theme.ink : .white)
                     .padding(.horizontal, px(12)).padding(.vertical, px(6))
-                    .background(chip == "4K UHD" ? Theme.yellow
+                    .background(chip == "4K UHD" ? Theme.red
                                 : chip == "Dolby Vision" ? Color(red: 0.62, green: 0.45, blue: 1.0)
                                 : Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: px(8)))
             }
@@ -240,7 +240,7 @@ struct QualityBadgeView: View {
         }
         .environment(\.layoutDirection, .leftToRight)
         .opacity(visible ? 1 : 0)
-        .animation(.easeOut(duration: 0.4), value: visible)
+        .animation(.easeOut(duration: Theme.motionSlow), value: visible)
         .onAppear { show() }
         .onChange(of: identity) { _, _ in show() }
     }

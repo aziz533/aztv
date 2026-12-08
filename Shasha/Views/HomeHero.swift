@@ -186,7 +186,7 @@ struct HomeHeroSection: View {
                 ticks = 0
                 let count = min(Self.carouselCount, items.count)
                 guard count > 1 else { continue }
-                withAnimation(.easeInOut(duration: 0.45)) {
+                withAnimation(.easeInOut(duration: Theme.motionSlow)) {
                     carouselIndex = (carouselIndex + 1) % count
                 }
             }
@@ -237,16 +237,14 @@ struct HomeHeroSection: View {
                             Task { try? await Task.sleep(for: .milliseconds(500)); drifted = true }
                         }
                 } else {
-                    // Static mode: the app's own dark background (ink + red/cobalt
+                    // Static mode: the app's own dark background (ink + red glow
                     // glow + grain), same identity, no picture at all. Built inline
                     // instead of AppBackground() so it stays inside this frame
                     // (AppBackground ignores the safe area).
                     ZStack {
                         Theme.ink
-                        RadialGradient(colors: [Theme.red.opacity(0.18), .clear], center: .topTrailing,
+                        RadialGradient(colors: [Theme.red.opacity(0.16), .clear], center: .topTrailing,
                                        startRadius: 0, endRadius: 1100)
-                        RadialGradient(colors: [Theme.cobalt.opacity(0.14), .clear], center: .bottomLeading,
-                                       startRadius: 0, endRadius: 1000)
                         GrainOverlay(opacity: 0.08)
                     }
                     .frame(width: width, height: px(1000))
@@ -270,7 +268,7 @@ struct HomeHeroSection: View {
         }
         .frame(height: px(860))
         .allowsHitTesting(false)
-        .animation(.easeInOut(duration: 0.45), value: info?.backdrop)
+        .animation(.easeInOut(duration: Theme.motionSlow), value: info?.backdrop)
     }
 
     @ViewBuilder
@@ -310,7 +308,7 @@ struct HomeHeroSection: View {
                 if heroStyle == .carousel, items.count > 1 { carouselDots }
                 if showCast, let cast = info?.cast, !cast.isEmpty { castLine(cast) }
             }
-            .animation(.easeOut(duration: 0.3), value: info?.episodeLine)
+            .animation(.easeOut(duration: Theme.motionStandard), value: info?.episodeLine)
         }
     }
 
@@ -364,7 +362,7 @@ struct HomeHeroSection: View {
             }
         }
         .padding(.top, px(6))
-        .animation(.easeInOut(duration: 0.3), value: carouselIndex)
+        .animation(.easeInOut(duration: Theme.motionStandard), value: carouselIndex)
     }
 
     /// Thin progress bar for the current title, with the watched percentage.
@@ -423,7 +421,7 @@ struct HomeHeroSection: View {
                                                season: item.season, episode: item.episode)
         let freshArt = await artTask
         guard !Task.isCancelled else { return }
-        withAnimation(.easeInOut(duration: 0.35)) {
+        withAnimation(.easeInOut(duration: Theme.motionStandard)) {
             info = fresh
             art = freshArt
         }

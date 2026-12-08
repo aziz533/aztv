@@ -186,7 +186,7 @@ struct MultiView: View {
                 .padding(px(10))
         }
         .overlay(RoundedRectangle(cornerRadius: 12)
-            .stroke(isFocused ? Theme.yellow : .clear, lineWidth: 4))
+            .stroke(isFocused ? Theme.red : .clear, lineWidth: 4))
         .focused($focusedTile, equals: channel.id)
         .contextMenu {
             Button { controller.setFocus(channel) } label: {
