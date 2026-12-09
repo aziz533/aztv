@@ -84,7 +84,7 @@ struct HomeHeroSection: View {
     @State private var selected: HeroCardItem?
     @State private var info: HeroInfo?
     @State private var art: ResolvedArt?
-    @FocusState private var focused: String? = "play"
+    @FocusState private var focused: String?
 
     /// Carousel (Phase 2): which of the first 5 items the Hero is showing,
     /// and when the user last touched the remote. The timer pauses on any

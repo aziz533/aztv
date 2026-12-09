@@ -17,7 +17,7 @@ struct PinGateView: View {
             Text("أدخل رمز الملف «\(profiles.current?.name ?? "")» لفتح الإعدادات.")
                 .foregroundStyle(.secondary)
             SecureField("الرمز (4 أرقام أو أكثر)", text: $pin)
-                .textFieldStyle(.roundedBorder)
+                .platformRoundedBorder()
                 .frame(maxWidth: 320)
                 .onSubmit { unlock() }
             if wrong {
@@ -226,7 +226,7 @@ struct ProfileSwitcher: View {
             if let target = pinFor {
                 HStack(spacing: 12) {
                     SecureField("رمز «\(target.name)»", text: $pin)
-                        .textFieldStyle(.roundedBorder)
+                        .platformRoundedBorder()
                         .frame(maxWidth: 260)
                         .onSubmit { submitPIN(for: target) }
                     Button("تبديل") { submitPIN(for: target) }
@@ -283,7 +283,7 @@ struct ShareSection: View {
             NavigationStack {
                 Form {
                     Text("الصق رمز إعداد صُدّر من جهاز آخر.")
-                    TextEditor(text: $importCode)
+                    PlatformTextEditor(text: $importCode)
                         .frame(minHeight: 120)
                     Button("استيراد") {
                         if let report = ShareSetup.importCode(importCode, store: store) {
@@ -314,7 +314,7 @@ private struct ShareCodeSheet: View {
                     QRImage(text: code, size: 300)
                     Text(code)
                         .font(.caption)
-                        .textSelection(.enabled)
+                        .platformTextSelection()
                         .padding()
                         .background(Theme.paper, in: RoundedRectangle(cornerRadius: 10))
                     Text("انسخ النص والصقه في جهاز آخر (الإعدادات ← مشاركة الإعداد ← استيراد). الرمز صالح للنسخ محلياً فقط — لا يمر بأي سيرفر. إن كان الرمز طويلاً، انسخ النص بدل مسح الرمز.")

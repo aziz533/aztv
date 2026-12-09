@@ -66,7 +66,9 @@ private struct VerticalScrollInput: ViewModifier {
     @State private var id = UUID()
     @State private var tracker = ScrollTracker()
     /// The background NSView, reported back once AppKit creates it.
+    #if os(macOS)
     @State private var hostView: NSView?
+    #endif
     /// True while this screen is the visible one (not covered by a push/sheet).
     @State private var appeared = false
 

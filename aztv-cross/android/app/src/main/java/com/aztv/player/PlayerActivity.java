@@ -215,7 +215,7 @@ public class PlayerActivity extends Activity {
            it appears and hide the moment it hides, never staying on screen
            alone. Live uses the bottom Controls bar instead (see buildBar). */
         view.setControllerVisibilityListener(new PlayerView.ControllerVisibilityListener() {
-            @Override public void onVisibilityChange(int visibility) {
+            @Override public void onVisibilityChanged(int visibility) {
                 if (live) return;
                 if (visibility == View.VISIBLE) showInfo();
                 else { handler.removeCallbacks(hideInfo); info.setText(""); hideBadgeWithControls(); }

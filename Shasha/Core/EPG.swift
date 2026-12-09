@@ -163,7 +163,7 @@ final class EPGService {
     func search(account: XtreamAccount, channels: [Channel], query: String) async -> [(channel: Channel, program: EPGProgram)] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard term.count >= 2 else { return [] }
-        var hits: [(Channel, EPGProgram)] = []
+        var hits: [(channel: Channel, program: EPGProgram)] = []
         await withTaskGroup(of: [(Channel, EPGProgram)].self) { group in
             for channel in channels.prefix(40) {
                 group.addTask {
@@ -174,7 +174,7 @@ final class EPGService {
                     }.map { (channel, $0) }
                 }
             }
-            for await found in group { hits += found }
+            for await found in group { hits += found.map { (channel: $0.0, program: $0.1) } }
         }
         return hits.sorted { $0.program.start < $1.program.start }
     }
@@ -184,7 +184,7 @@ final class EPGService {
     /// live URL; panels without an archive simply play the live stream
     /// instead, so callers must say so in the UI ("إن دعم مزودك الأرشيف").
     /// Returns nil when the programme has not started yet.
-    static func catchupURL(channel: Channel, program: EPGProgram) -> URL? {
+    nonisolated static func catchupURL(channel: Channel, program: EPGProgram) -> URL? {
         guard program.start <= Date() else { return nil }
         guard var parts = URLComponents(url: channel.url, resolvingAgainstBaseURL: false) else { return nil }
         var items = parts.queryItems ?? []

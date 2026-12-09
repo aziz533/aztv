@@ -87,7 +87,7 @@ struct GameAnswerButton<Label: View>: View {
         .buttonStyle(.plain)
         .disabled(!enabled)
         // Number shortcut: works on Mac with no focus at all.
-        .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: [])
+        .macShortcut(KeyEquivalent(Character("\(index + 1)")))
     }
 
     private var backgroundColor: Color {
@@ -275,7 +275,7 @@ final class PhoneControllerServer {
                 self.send(connection, Self.controlPage, contentType: "text/html; charset=utf-8")
             } else if path.hasPrefix("/cmd") {
                 let query = path.split(separator: "?", maxSplits: 1).last.map(String.init) ?? ""
-                let value = query.split(separator: "&").first(where: { $0.hasPrefix("c=") })?.dropFirst(2).map(String.init) ?? ""
+                let value = query.split(separator: "&").first(where: { $0.hasPrefix("c=") }).map { String($0.dropFirst(2)) } ?? ""
                 Task { @MainActor in Self.dispatch(value) }
                 self.send(connection, "OK")
             } else if path.hasPrefix("/state") {

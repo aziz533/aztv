@@ -9,12 +9,12 @@ struct Channel: Identifiable, Hashable, Sendable {
     let url: URL
     /// XMLTV channel id from the playlist's `tvg-id` (nil for Xtream
     /// channels, which use the short EPG instead). Phase 4.
-    let tvgId: String? = nil
+    var tvgId: String? = nil
     /// Catch-up template from the playlist's `catchup-source`
     /// (e.g. "...?utc={utc}&lutc={lutc}"); nil = no archive info.
     /// Phase 4: only channels that carry this get a "from the
     /// beginning" button — the rest honestly get none.
-    let catchupSource: String? = nil
+    var catchupSource: String? = nil
 }
 
 enum M3UParser {

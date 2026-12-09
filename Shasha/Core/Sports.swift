@@ -2,13 +2,63 @@ import Foundation
 
 // MARK: - Model
 
+/// 2026-12-09: دوري أبطال أوروبا دوري ثالث — ESPN يغطيه بنفس
+/// واجهة الدوريين الآخرين بالمعرّف `uefa.champions` (نفس نمط
+/// `site.api.espn.com/apis/site/v2/sports/soccer/{league}/scoreboard`
+/// و `apis/v2/sports/soccer/{league}/standings`)، فلا مصدر جديد.
+/// الناقل العربي هو beIN SPORTS كما في الإنجليزي. قنوات UK الأصلية
+/// لا تُجلب له (صفحة live-footballontv تُجلب للبريميرليغ فقط)،
+/// فيقع الاختيار على الناقل العربي. أسماء أنديته ليست في خريطة
+/// `ArabicClubs` بعد، فتظهر بالإنجليزية كبديل (لا أسماء مخترعة).
 enum League: String, CaseIterable, Identifiable, Sendable {
-    case premier = "eng.1", saudi = "ksa.1"
+    case premier = "eng.1", saudi = "ksa.1", champions = "uefa.champions"
     var id: String { rawValue }
-    var name: String { self == .premier ? "الدوري الإنجليزي" : "دوري روشن السعودي" }
-    var shortName: String { self == .premier ? "البريميرليغ" : "روشن" }
+    var name: String {
+        switch self {
+        case .premier: return "الدوري الإنجليزي"
+        case .saudi: return "دوري روشن السعودي"
+        case .champions: return "دوري أبطال أوروبا"
+        }
+    }
+    var shortName: String {
+        switch self {
+        case .premier: return "البريميرليغ"
+        case .saudi: return "روشن"
+        case .champions: return "الأبطال"
+        }
+    }
+    /// 2026-12-09: the well-known European broadcasters of this
+    /// competition, as search terms for the viewer's own channel list
+    /// (any country's feed counts: «Sky Sport» also finds Sky Sport
+    /// Italia / Deutschland). Only channels that really exist in the
+    /// list are ever shown, so a broadcaster the provider does not
+    /// carry simply finds nothing. The UK listing (live-footballontv,
+    /// Premier League only) comes first when it names the match's
+    /// channel.
+    var europeanBroadcasters: [String] {
+        switch self {
+        case .premier: return ["Sky Sports", "TNT Sports", "Sky Sport", "Canal+ Sport", "Canal+ Foot", "DAZN", "Viaplay"]
+        case .champions: return ["TNT Sports", "Canal+ Sport", "Canal+ Foot", "DAZN", "Sky Sport", "Liga de Campeones", "Ziggo Sport"]
+        case .saudi: return ["TNT Sports", "DAZN"]
+        }
+    }
+
+    /// Names the Arab broadcaster goes by in channel lists (Latin and Arabic).
+    var arabSearchNames: [String] {
+        switch self {
+        case .saudi: return ["Thamanya", "Thmanyah", "ثمانية"]
+        default: return [arabBroadcaster]
+        }
+    }
+
     /// Who shows it in the Arab world.
-    var arabBroadcaster: String { self == .premier ? "beIN SPORTS" : "Thamanya" }
+    var arabBroadcaster: String {
+        switch self {
+        case .premier: return "beIN SPORTS"
+        case .saudi: return "Thamanya"
+        case .champions: return "beIN SPORTS"
+        }
+    }
 }
 
 struct Club: Hashable, Sendable {
@@ -35,6 +85,21 @@ struct Match: Identifiable, Hashable, Sendable {
 
     /// The channel to look for in your IPTV list: the UK original first, else the Arab broadcaster.
     var searchChannels: [String] { ukChannels + [arabChannel] }
+
+    /// Foreign (European) channel names to look for: the UK listing's
+    /// exact channels first, then the competition's broadcasters.
+    var foreignChannels: [String] {
+        var seen = Set<String>(), out: [String] = []
+        for name in ukChannels + league.europeanBroadcasters where seen.insert(name.lowercased()).inserted { out.append(name) }
+        return out
+    }
+
+    /// Short label for the match card: the UK channel(s) when known,
+    /// else the first two European broadcasters.
+    var foreignLabel: String {
+        ukChannels.isEmpty ? league.europeanBroadcasters.prefix(2).joined(separator: " · ")
+                           : ukChannels.prefix(2).joined(separator: " · ")
+    }
 }
 
 struct TableRow: Identifiable, Hashable, Sendable {

@@ -7,6 +7,14 @@ struct SpaceHeader: View {
     @State private var name = SpaceProfile.name
     @State private var place = SpaceProfile.place
     @State private var weather: Weather?
+    @State private var weatherFailed = false
+    /// Prayer times from Aladhan (2026-12-09): today + tomorrow
+    /// (tomorrow's Fajr is the wraparound when today's last prayer
+    /// has passed). Empty + `prayersFailed` = no network: the card
+    /// says so explicitly instead of showing a computed guess.
+    @State private var prayers: [PrayerTimes.Prayer] = []
+    @State private var tomorrowPrayers: [PrayerTimes.Prayer] = []
+    @State private var prayersFailed = false
     @State private var editing = false
 
     private var shownName: String? { name.isEmpty ? fallbackName : name }
@@ -29,11 +37,17 @@ struct SpaceHeader: View {
             }
         }
         .task(id: place) {
-            weather = await PlaceSearch.weather(place)
+            await loadSpaceData()
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(900))
-                if let w = await PlaceSearch.weather(place) { weather = w }
+                await loadSpaceData()
             }
+        }
+        // The name/city can also change from Settings (per profile);
+        // re-read when the tab comes back into view.
+        .onAppear {
+            name = SpaceProfile.name
+            place = SpaceProfile.place
         }
         .fullScreen(isPresented: $editing) {
             ProfileEditor(name: name, place: place) { n, p in
@@ -42,6 +56,21 @@ struct SpaceHeader: View {
                 editing = false
             }
         }
+    }
+
+    /// Weather + prayer times for the chosen city. Prayer times come
+    /// from Aladhan (no key); a failed fetch sets `prayersFailed` and
+    /// the card shows an explicit empty state.
+    private func loadSpaceData() async {
+        if let w = await PlaceSearch.weather(place) {
+            weather = w; weatherFailed = false
+        } else {
+            weatherFailed = true
+        }
+        let today = await PrayerTimes.day(Date(), at: place)
+        prayers = today
+        prayersFailed = today.isEmpty
+        tomorrowPrayers = await PrayerTimes.day(Date().addingTimeInterval(86_400), at: place)
     }
 
     private func greeting(_ d: Date) -> String {
@@ -74,11 +103,20 @@ struct SpaceHeader: View {
     private var prayerCard: some View {
         card {
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                let next = PrayerTimes.next(after: ctx.date, at: place)
-                let all = PrayerTimes.day(ctx.date, at: place).filter { $0.name != "الشروق" }
+                // Today's next prayer; after Isha the wraparound is
+                // tomorrow's Fajr (fetched, not computed).
+                let todayNext = PrayerTimes.next(after: ctx.date, in: prayers)
+                let next = todayNext ?? PrayerTimes.next(after: ctx.date, in: tomorrowPrayers)
                 VStack(alignment: .leading, spacing: px(6)) {
                     Text("الصلاة القادمة · \(place.name)").font(.system(size: px(19), weight: .semibold)).foregroundStyle(.secondary).lineLimit(1)
-                    if let next {
+                    if prayers.isEmpty {
+                        if prayersFailed {
+                            Text("تعذّر تحميل مواقيت الصلاة — تحقق من الاتصال")
+                                .font(.system(size: px(22), weight: .semibold)).foregroundStyle(Theme.red)
+                        } else {
+                            Text("جارٍ تحميل مواقيت الصلاة…").foregroundStyle(.secondary)
+                        }
+                    } else if let next {
                         HStack(alignment: .firstTextBaseline, spacing: px(14)) {
                             Text(next.name).font(.system(size: px(40), weight: .heavy))
                             Text(Self.format(next.time, "h:mm a", .gregorian, place.timeZone)).font(.system(size: px(26))).foregroundStyle(.secondary)
@@ -87,12 +125,12 @@ struct SpaceHeader: View {
                             .font(.system(size: px(32), weight: .bold)).monospacedDigit().foregroundStyle(QuizStyle.green)
                     }
                     HStack(spacing: px(14)) {
-                        ForEach(all, id: \.name) { p in
+                        ForEach(prayers.filter { $0.name != "الشروق" }, id: \.name) { p in
                             VStack(spacing: 0) {
                                 Text(p.name).font(.system(size: px(14)))
                                 Text(Self.format(p.time, "h:mm", .gregorian, place.timeZone)).font(.system(size: px(16), weight: .bold)).monospacedDigit()
                             }
-                            .foregroundStyle(p.name == next?.name ? Theme.red : .secondary)
+                            .foregroundStyle(p.name == todayNext?.name ? Theme.red : .secondary)
                         }
                     }
                 }
@@ -112,6 +150,9 @@ struct SpaceHeader: View {
                             .font(.system(size: px(17))).foregroundStyle(.secondary)
                     }
                 }
+            } else if weatherFailed {
+                Text("تعذّر تحميل الطقس — تحقق من الاتصال")
+                    .font(.system(size: px(22), weight: .semibold)).foregroundStyle(Theme.red)
             } else {
                 Text("الطقس في \(place.name)…").foregroundStyle(.secondary)
             }
@@ -244,8 +285,10 @@ private struct MatchCardFace: View {
                 side(match.away)
             }
             VStack(spacing: px(4)) {
-                if let uk = match.ukChannels.first {
-                    Label(uk, systemImage: "tv").font(.system(size: px(17), weight: .semibold)).lineLimit(1)
+                // 2026-12-09: the foreign broadcaster is always shown
+                // (UK listing when known, else the European rights holders).
+                if !match.foreignLabel.isEmpty {
+                    Label(match.foreignLabel, systemImage: "globe.europe.africa").font(.system(size: px(17), weight: .semibold)).lineLimit(1)
                 }
                 Text("عربيًا: \(match.arabChannel)").font(.system(size: px(16))).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -401,6 +444,47 @@ enum ChannelFinder {
         return nil
     }
 
+    /// Picture-quality rank used everywhere a match lists channels:
+    /// 4K / UHD / HDR (HDR10, 2160p) always first, then FHD, HD, the rest.
+    static func qualityRank(_ c: Channel) -> Int {
+        let n = c.name.uppercased()
+        if n.contains("4K") || n.contains("UHD") || n.contains("HDR") || n.contains("2160") { return 0 }
+        if n.contains("FHD") || n.contains("1080") { return 1 }
+        if n.contains("HD") { return 2 }
+        return 3
+    }
+
+    static func isUHD(_ c: Channel) -> Bool { qualityRank(c) == 0 }
+
+    /// 2026-12-09: every channel in the viewer's list that carries the
+    /// match — the foreign (European) broadcasters, in any country's
+    /// feed, and the Arab broadcaster — each list 4K/UHD/HDR first.
+    /// News channels (e.g. Sky Sports News) never show the match and
+    /// are left out.
+    static func options(for match: Match, in channels: [Channel]) -> (foreign: [Channel], arabic: [Channel]) {
+        let folded = channels.map { ($0, fold($0.name)) }
+        var foreign: [(Channel, Int)] = [], seen = Set<String>()
+        for (i, name) in match.foreignChannels.enumerated() {
+            let target = fold(name)
+            guard !target.isEmpty else { continue }
+            for (c, n) in folded where n.contains(target) && !n.contains("news") && seen.insert(c.id).inserted {
+                foreign.append((c, i))
+            }
+        }
+        let foreignSorted = foreign.sorted {
+            let q0 = qualityRank($0.0), q1 = qualityRank($1.0)
+            return q0 != q1 ? q0 < q1 : $0.1 < $1.1
+        }.map(\.0)
+        var arabic: [Channel] = []
+        for name in match.league.arabSearchNames {
+            let target = fold(name)
+            guard !target.isEmpty else { continue }
+            for (c, n) in folded where n.contains(target) && !n.contains("news") && seen.insert(c.id).inserted { arabic.append(c) }
+        }
+        arabic.sort { qualityRank($0) < qualityRank($1) }
+        return (Array(foreignSorted.prefix(40)), Array(arabic.prefix(30)))
+    }
+
     /// Arabic letters folded (أ/إ/آ → ا, ة → ه, ى → ي, no diacritics) and Latin lower-cased; other marks become spaces.
     static func fold(_ s: String) -> String {
         var t = s.lowercased().folding(options: .diacriticInsensitive, locale: nil)
@@ -423,5 +507,91 @@ enum ChannelFinder {
             return 3
         }
         return Array(hits.sorted { rank($0) < rank($1) }.prefix(40))
+    }
+}
+
+// MARK: - A match's channels (2026-12-09)
+
+/// Every channel in the viewer's list that carries a match: the foreign
+/// (European) broadcasters and the Arab broadcaster, 4K/UHD/HDR first.
+struct MatchChannels: Identifiable {
+    let match: Match
+    let foreign: [Channel]
+    let arabic: [Channel]
+    var id: String { match.id }
+    var title: String { "\(match.home.arabic) × \(match.away.arabic)" }
+}
+
+/// The match's channels, one row each: watch, picture + Arabic
+/// commentary (two-channel screen), add to favourites, multiview.
+struct MatchChannelsView: View {
+    let list: MatchChannels
+    let onWatch: (Channel) -> Void
+    let onSound: (Channel) -> Void
+    let onMulti: (Channel) -> Void
+    let onClose: () -> Void
+    @Environment(IPTVStore.self) private var iptv
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: px(26)) {
+                HStack(alignment: .firstTextBaseline) {
+                    VStack(alignment: .leading, spacing: px(6)) {
+                        Text(list.title).font(.system(size: px(44), weight: .heavy))
+                        Text("\(list.match.league.name) · القنوات اللي تنقل المباراة في اشتراكك — الأعلى جودة أولاً")
+                            .font(.system(size: px(20))).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("إغلاق", action: onClose)
+                }
+                if !list.foreign.isEmpty {
+                    section("القنوات الأجنبية", icon: "globe.europe.africa", list.foreign)
+                }
+                if !list.arabic.isEmpty {
+                    section("القنوات العربية — \(list.match.arabChannel)", icon: "character.book.closed", list.arabic)
+                }
+                if list.foreign.isEmpty {
+                    Text("ما لقيت قناة أجنبية للمباراة في اشتراكك (\(list.match.foreignChannels.prefix(4).joined(separator: "، ")))")
+                        .font(.system(size: px(19))).foregroundStyle(.secondary)
+                }
+            }
+            .padding(px(40))
+        }
+        #if os(macOS)
+        .onExitCommand(perform: onClose)
+        #endif
+    }
+
+    private func section(_ title: String, icon: String, _ channels: [Channel]) -> some View {
+        VStack(alignment: .leading, spacing: px(14)) {
+            Label(title, systemImage: icon).font(.system(size: px(26), weight: .bold))
+            ForEach(channels) { ch in row(ch) }
+        }
+        .focusSection()
+    }
+
+    private func row(_ ch: Channel) -> some View {
+        HStack(spacing: px(16)) {
+            if ChannelFinder.isUHD(ch) {
+                Text("4K HDR").font(.system(size: px(15), weight: .black))
+                    .padding(.horizontal, px(10)).padding(.vertical, px(4))
+                    .background(Theme.red, in: Capsule())
+            }
+            VStack(alignment: .leading, spacing: px(2)) {
+                Text(ch.name).font(.system(size: px(22), weight: .semibold)).lineLimit(1)
+                if !ch.group.isEmpty {
+                    Text(ch.group).font(.system(size: px(15))).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: px(20))
+            Button { onWatch(ch) } label: { Label("مشاهدة", systemImage: "play.fill") }
+            Button { onSound(ch) } label: { Label("مع معلق عربي", systemImage: "speaker.wave.2.bubble") }
+            Button { onMulti(ch) } label: { Label("شاشة متعددة", systemImage: "rectangle.split.2x2") }
+            Button { iptv.toggleFavorite(ch) } label: {
+                Label(iptv.isFavorite(ch) ? "في المفضلة" : "أضف للمفضلة", systemImage: iptv.isFavorite(ch) ? "star.fill" : "star")
+            }
+        }
+        .padding(.horizontal, px(18)).padding(.vertical, px(10))
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: px(14)))
     }
 }

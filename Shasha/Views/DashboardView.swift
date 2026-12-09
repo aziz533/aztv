@@ -8,11 +8,6 @@ import SwiftUI
 /// - Continue watching: the real per-profile positions from
 ///   `WatchProgress` (Phase 4), with a real progress bar; tapping one
 ///   resumes it from the same spot on your Jellyfin server.
-/// - Now on: live channels with the current programme from the real
-///   EPG (`EPGSource`: Xtream short EPG or the playlist's XMLTV file).
-///   A channel with no guide data shows with no programme name — never
-///   a made-up one, and never a fake "live" badge. Restored 2026-12-09
-///   at the viewer's request (removed in the 2026-12-08 restructure).
 /// - Watch history: the last IPTV channels you actually played
 ///   (`RecentChannels`, newest first) and your Trakt history
 ///   (films/series you watched). Both are real data only, with
@@ -26,11 +21,12 @@ import SwiftUI
 ///   Settings (the `azOpenSettings` notification `RootView` handles).
 ///
 /// 2026-12-08 restructure: the Dashboard is for films and series.
-/// Sports moved out — today's matches now live only in My Space
-/// ("مساحتي"). The "يُعرض الآن" live strip was removed in that
-/// restructure and restored 2026-12-09 at the viewer's request;
-/// live channels also still appear here as watch history and
-/// favourites.
+/// Sports moved out — today's matches now live only in Sports Mode.
+/// The "يُعرض الآن" live strip was removed in that restructure,
+/// restored 2026-12-09 at the viewer's request, and removed again
+/// 2026-12-09 by his newer decision (live channels already have
+/// their home in the Channels tab and in Sports Mode).
+/// "مباريات اليوم" was never restored here — it lives in Sports Mode.
 ///
 /// Placement: a new tab in the tab bar (tag 5, after the Library), not
 /// a section inside Home — the Home rows stay as they are, and the
@@ -63,11 +59,6 @@ private struct DashboardView: View {
     @State private var traktHistory: [NotedTitle] = []
     @State private var upcoming: [NotedTitle] = []
     @State private var traktFavs: [NotedTitle] = []
-    /// Live strip (restored 2026-12-09): favourites first, else the
-    /// first channels; each entry's real EPG programme, if any.
-    @State private var liveChannels: [Channel] = []
-    @State private var liveSources: [String: EPGSource] = [:]
-    @State private var liveEntries: [String: (now: EPGProgram?, next: EPGProgram?)] = [:]
     @State private var loading = true
     @State private var toast: String?
     /// Phase 6 scroll fix: keyboard arrows / wheel position (Mac) and PageUp/Down.
@@ -105,7 +96,6 @@ private struct DashboardView: View {
                 }
                 if !hasAccounts { addSubscriptionCard }
                 continueSection
-                liveSection
                 historySection
                 upcomingSection
                 favouritesSection
@@ -113,7 +103,7 @@ private struct DashboardView: View {
             .padding(.vertical, px(24))
         }
         .verticalScrollInput(point: $scrollPoint)
-        .overlay { if loading && recents.isEmpty && liveChannels.isEmpty { ProgressView() } }
+        .overlay { if loading && recents.isEmpty { ProgressView() } }
         .overlay(alignment: .top) {
             if let toast {
                 Text(toast).font(.system(size: px(24), weight: .semibold))
@@ -202,47 +192,6 @@ private struct DashboardView: View {
                 flash("تعذّر فتح «\(recent.title)» من السيرفر.")
             }
         }
-    }
-
-    // MARK: - Now on (restored 2026-12-09 at the viewer's request)
-
-    private var liveSection: some View {
-        VStack(alignment: .leading, spacing: px(8)) {
-            SectionTitle(text: "يُعرض الآن", size: 36)
-            if liveChannels.isEmpty {
-                Text(hasAccounts
-                     ? "لا توجد قنوات محملة بعد."
-                     : "أضف اشتراك IPTV من الإعدادات لترى ما يُعرض الآن.")
-                    .foregroundStyle(.secondary)
-            } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: px(24)) {
-                        ForEach(liveChannels) { channel in
-                            if let source = liveSources[channel.id] {
-                                NowNextCard(channel: channel, entry: liveEntries[channel.id], source: source)
-                            } else {
-                                // No guide for this channel: the channel
-                                // still shows, with no programme name.
-                                DashboardChannelCard(channel: channel)
-                            }
-                        }
-                    }
-                    .padding(.vertical, px(24))
-                }
-                .scrollClipDisabled()
-            }
-        }
-        .rowFocusSection()
-    }
-
-    /// The guide source for a channel: Xtream's short EPG, or the XMLTV
-    /// file its plain-M3U playlist points to. Nil = no guide known.
-    private func epgSource(for channel: Channel) -> EPGSource? {
-        guard let pid = UUID(uuidString: String(channel.id.prefix(36))) else { return nil }
-        let playlist = store.playlists.first { $0.id == pid }
-        if let account = playlist?.xtreamAccount { return .xtream(account) }
-        if let url = iptv.xmltvURLs[pid] { return .xmltv(playlistId: pid, url: url) }
-        return nil
     }
 
     // MARK: - Watch history (2026-12-08: moved here from My Space)
@@ -375,22 +324,6 @@ private struct DashboardView: View {
         // playlists loaded once; the Channels tab reuses this same
         // store, so this is not a second copy.
         for playlist in store.playlists { await iptv.load(playlist) }
-        // Live channels for the "now on" row, in the background.
-        // Favourite channels first; otherwise the first channels you have.
-        let picked = Array((favouriteChannels.isEmpty ? iptv.allChannels : favouriteChannels).prefix(8))
-        liveChannels = picked
-        liveSources = Dictionary(uniqueKeysWithValues: picked.compactMap { ch in
-            epgSource(for: ch).map { (ch.id, $0) }
-        })
-        liveEntries = await withTaskGroup(of: (String, (EPGProgram?, EPGProgram?)).self) { group in
-            for channel in picked {
-                guard let source = liveSources[channel.id] else { continue }
-                group.addTask { (channel.id, await source.nowNext(channel: channel)) }
-            }
-            var out: [String: (EPGProgram?, EPGProgram?)] = [:]
-            for await (id, pair) in group { out[id] = pair }
-            return out
-        }
         if trakt.isLinked {
             async let soon = JellyfinHomeView.titles(for: (try? await trakt.upcoming(days: 7)) ?? [])
             async let fav = JellyfinHomeView.titles(for: (try? await trakt.favorites()) ?? [])

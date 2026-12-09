@@ -1,8 +1,15 @@
 /* Football data (ESPN scores and tables, UK TV listings, Fantasy Premier League, Riyadh weather) — ported from the Apple TV app. No keys needed. */
 AZ.sports = (function () {
   var LEAGUES = [
-    { id: 'eng.1', name: 'الدوري الإنجليزي', short: 'البريميرليغ', arab: 'beIN SPORTS' },
-    { id: 'ksa.1', name: 'دوري روشن السعودي', short: 'روشن', arab: 'Thamanya' }
+    { id: 'eng.1', name: 'الدوري الإنجليزي', short: 'البريميرليغ', arab: 'beIN SPORTS', arabNames: ['beIN SPORTS'],
+      euro: ['Sky Sports', 'TNT Sports', 'Sky Sport', 'Canal+ Sport', 'Canal+ Foot', 'DAZN', 'Viaplay'] },
+    { id: 'ksa.1', name: 'دوري روشن السعودي', short: 'روشن', arab: 'Thamanya', arabNames: ['Thamanya', 'Thmanyah', 'ثمانية'],
+      euro: ['TNT Sports', 'DAZN'] },
+    /* 2026-12-09: دوري أبطال أوروبا — ESPN يغطيه بنفس نمط scoreboard/
+       standings (المعرّف uefa.champions موثّق في مرجع ESPN العام)؛ الناقل
+       العربي beIN SPORTS، وبلا قوائم بريطانية (مثل روشن). */
+    { id: 'uefa.champions', name: 'دوري أبطال أوروبا', short: 'دوري الأبطال', arab: 'beIN SPORTS', arabNames: ['beIN SPORTS'],
+      euro: ['TNT Sports', 'Canal+ Sport', 'Canal+ Foot', 'DAZN', 'Sky Sport', 'Liga de Campeones', 'Ziggo Sport'] }
   ];
   var CLUBS = {
     '349': 'بورنموث', '359': 'أرسنال', '362': 'أستون فيلا', '337': 'برينتفورد', '331': 'برايتون', '363': 'تشيلسي', '388': 'كوفنتري',
@@ -42,7 +49,23 @@ AZ.sports = (function () {
     n = n.trim();
     return ALIASES[n] || n;
   }
-  function arabicClub(c) { return CLUBS[c.id] || c.name; }
+  function arabicClub(c) { return CLUBS[c.id] || NAME_AR[clubKey(c.name).replace(/-/g, ' ')] || c.name; }
+  /* أسماء عربية لأشهر أندية دوري الأبطال (خارج الإنجليزي وروشن — بلا
+     معرّفات ESPN محفوظة، فالمطابقة هنا بالاسم بعد التطبيع). */
+  var NAME_AR = {
+    'real madrid': 'ريال مدريد', 'barcelona': 'برشلونة', 'bayern munich': 'بايرن ميونخ',
+    'paris saint germain': 'باريس سان جيرمان', 'inter milan': 'إنتر ميلان', 'ac milan': 'ميلان',
+    'juventus': 'يوفنتوس', 'borussia dortmund': 'بوروسيا دورتموند', 'atletico madrid': 'أتلتيكو مدريد',
+    'atletico de madrid': 'أتلتيكو مدريد', 'benfica': 'بنفيكا', 'porto': 'بورتو',
+    'ajax': 'أياكس', 'psv eindhoven': 'آيندهوفن', 'celtic': 'سلتيك', 'rangers': 'رينجرز',
+    'napoli': 'نابولي', 'atalanta': 'أتالانتا', 'roma': 'روما', 'lazio': 'لاتسيو',
+    'sevilla': 'إشبيلية', 'valencia': 'فالنسيا', 'real sociedad': 'ريال سوسيداد',
+    'villarreal': 'فياريال', 'athletic bilbao': 'أتلتيك بلباو', 'sporting cp': 'سبورتينغ لشبونة',
+    'galatasaray': 'غلطة سراي', 'fenerbahce': 'فنربخشة', 'besiktas': 'بشكتاش',
+    'shakhtar donetsk': 'شاختار', 'dynamo kyiv': 'دينامو كييف', 'rb leipzig': 'لايبزيغ',
+    'bayer leverkusen': 'باير ليفركوزن', 'eintracht frankfurt': 'آينتراخت فرانكفورت',
+    'psg': 'باريس سان جيرمان', 'inter': 'إنتر ميلان', 'milan': 'ميلان'
+  };
 
   function monthKey(d) {
     // ESPN takes whole months; use Riyadh time like the Apple TV app
@@ -188,6 +211,46 @@ AZ.sports = (function () {
     return null;
   }
 
+  /* 2026-12-09: the match's channels in the viewer's own list.
+     euro (per league above) = the well-known European broadcasters, any
+     country's feed («Sky Sport» also finds Sky Sport Italia/Deutschland);
+     only channels that really exist in the list are shown. The UK listing
+     (Premier League) comes first. Every list is 4K/UHD/HDR first. */
+  function chFold(s) {
+    var t = String(s || '').toLowerCase();
+    if (t.normalize) t = t.normalize('NFD');
+    t = t.replace(/[\u0300-\u036f\u064b-\u0652\u0654\u0655]/g, '').replace(/[\u0623\u0625\u0622\u0671]/g, '\u0627')
+      .replace(/\u0629/g, '\u0647').replace(/\u0649/g, '\u064a');
+    return t.replace(/[^a-z0-9\u0600-\u06ff]+/g, ' ').trim();
+  }
+  function quality(c) { var n = String(c.name || '').toUpperCase(); return /4K|UHD|HDR|2160/.test(n) ? 0 : /FHD|1080/.test(n) ? 1 : /HD/.test(n) ? 2 : 3; }
+  function foreignNames(m) {
+    var seen = {}, out = [];
+    (m.uk || []).concat(m.league.euro || []).forEach(function (n) { var k = n.toLowerCase(); if (!seen[k]) { seen[k] = 1; out.push(n); } });
+    return out;
+  }
+  function foreignLabel(m) { return ((m.uk && m.uk.length) ? m.uk : (m.league.euro || [])).slice(0, 2).join(' · '); }
+  function matchOptions(m, channels) {
+    var folded = channels.map(function (c) { return { c: c, n: chFold(c.name) }; });
+    var seen = {}, foreign = [], arabic = [];
+    foreignNames(m).forEach(function (name, i) {
+      var t = chFold(name); if (!t) return;
+      folded.forEach(function (x) {
+        if (x.n.indexOf(t) >= 0 && x.n.indexOf('news') < 0 && !seen[x.c.url]) { seen[x.c.url] = 1; foreign.push({ c: x.c, i: i, k: foreign.length }); }
+      });
+    });
+    foreign.sort(function (a, b) { return (quality(a.c) - quality(b.c)) || (a.i - b.i) || (a.k - b.k); });
+    (m.league.arabNames || [m.league.arab]).forEach(function (name) {
+      var t = chFold(name); if (!t) return;
+      folded.forEach(function (x) {
+        if (x.n.indexOf(t) >= 0 && x.n.indexOf('news') < 0 && !seen[x.c.url]) { seen[x.c.url] = 1; arabic.push({ c: x.c, k: arabic.length }); }
+      });
+    });
+    arabic.sort(function (a, b) { return (quality(a.c) - quality(b.c)) || (a.k - b.k); });
+    return { foreign: foreign.slice(0, 40).map(function (x) { return x.c; }), arabic: arabic.slice(0, 30).map(function (x) { return x.c; }) };
+  }
+
   return { LEAGUES: LEAGUES, matches: matches, table: table, weather: weather, fantasy: fantasy, findChannel: findChannel,
+    matchOptions: matchOptions, foreignNames: foreignNames, foreignLabel: foreignLabel, quality: quality,
     arabicClub: arabicClub, normalize: fold };
 })();

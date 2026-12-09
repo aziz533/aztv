@@ -15,16 +15,38 @@ struct UserPlace: Codable, Hashable, Identifiable {
 }
 
 enum SpaceProfile {
+    /// 2026-12-09: the display name and the city belong to the active
+    /// profile (Phase 4 scoping), like its watch history and favourites
+    /// — each profile has its own name and city, and its own weather
+    /// and prayer times. A device that saved them before this scoping
+    /// still has the old shared keys (`space.name` / `space.place`);
+    /// the first read moves that value into the current profile's
+    /// namespace, so nobody loses what they already entered.
     static var name: String {
-        get { UserDefaults.standard.string(forKey: "space.name") ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: "space.name") }
+        get {
+            let key = ProfileData.scopedKey("space.name")
+            if let v = UserDefaults.standard.string(forKey: key) { return v }
+            if let legacy = UserDefaults.standard.string(forKey: "space.name") {
+                UserDefaults.standard.set(legacy, forKey: key)
+                return legacy
+            }
+            return ""
+        }
+        set { UserDefaults.standard.set(newValue, forKey: ProfileData.scopedKey("space.name")) }
     }
     static var place: UserPlace {
         get {
-            guard let d = UserDefaults.standard.data(forKey: "space.place"), let p = try? JSONDecoder().decode(UserPlace.self, from: d) else { return .riyadh }
-            return p
+            let key = ProfileData.scopedKey("space.place")
+            if let d = UserDefaults.standard.data(forKey: key),
+               let p = try? JSONDecoder().decode(UserPlace.self, from: d) { return p }
+            if let d = UserDefaults.standard.data(forKey: "space.place"),
+               let p = try? JSONDecoder().decode(UserPlace.self, from: d) {
+                UserDefaults.standard.set(d, forKey: key)
+                return p
+            }
+            return .riyadh
         }
-        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: "space.place") }
+        set { UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: ProfileData.scopedKey("space.place")) }
     }
 }
 
@@ -58,78 +80,122 @@ enum PlaceSearch {
     }
 }
 
-/// Prayer times computed on the device. Saudi cities use Umm al-Qura (Fajr 18.5°, Isha 90 min after Maghrib,
-/// 120 in Ramadan); elsewhere Muslim World League (18° / 17°). Asr: shadow = 1 (Shafi'i, as in Saudi Arabia).
+/// Prayer times from the Aladhan API — no key, no account, real data only.
+/// `https://api.aladhan.com/v1/timingsByCity?city=…&country=…&method=…`
+/// Method 4 = Umm al-Qura (Saudi cities), method 3 = Muslim World League
+/// everywhere else. When the city lookup cannot resolve the (Arabic)
+/// city name, the same API is asked again with the city's coordinates
+/// (`/v1/timings/{date}?latitude=…&longitude=…&method=…`) — same data,
+/// no new source. If both fail (no network), the caller shows an
+/// explicit empty state — never a computed guess presented as the real
+/// times. The on-device solar computation that used to live here was
+/// removed 2026-12-09: one source of truth, per the 2026-12-09 decision.
+/// The Hijri date and the Ramadan countdown still come from the system
+/// Islamic calendar, never from a hardcoded value.
 enum PrayerTimes {
     struct Prayer: Hashable { let name: String; let time: Date }
 
-    static func day(_ date: Date, at place: UserPlace) -> [Prayer] {
+    static let names = ["الفجر", "الشروق", "الظهر", "العصر", "المغرب", "العشاء"]
+
+    /// That day's timings for a city, in the city's timezone. Empty
+    /// when the network (or the API) gives nothing — the caller must
+    /// say so explicitly, not show a guess.
+    static func day(_ date: Date, at place: UserPlace) async -> [Prayer] {
+        let method = place.countryCode.uppercased() == "SA" ? 4 : 3
+        if let p = await fetchByCity(date, place: place, method: method) { return p }
+        return await fetchByCoords(date, place: place, method: method) ?? []
+    }
+
+    /// The next of the five prayers (sunrise skipped) in a fetched
+    /// list. Nil when the list is empty or the day is over — the caller
+    /// fetches tomorrow's list for the wraparound.
+    static func next(after now: Date, in prayers: [Prayer]) -> Prayer? {
+        prayers.filter { $0.name != "الشروق" }.first { $0.time > now }
+    }
+
+    private static func fetchByCity(_ date: Date, place: UserPlace, method: Int) async -> [Prayer]? {
+        var c = URLComponents(string: "https://api.aladhan.com/v1/timingsByCity")
+        c?.queryItems = [
+            .init(name: "city", value: place.name),
+            .init(name: "country", value: place.countryCode),
+            .init(name: "method", value: "\(method)"),
+            .init(name: "date", value: dayString(date, tz: place.timeZone)),
+        ]
+        guard let url = c?.url else { return nil }
+        return await fetch(url, date: date, place: place)
+    }
+
+    private static func fetchByCoords(_ date: Date, place: UserPlace, method: Int) async -> [Prayer]? {
+        guard let url = URL(string: "https://api.aladhan.com/v1/timings/\(dayString(date, tz: place.timeZone))?latitude=\(place.lat)&longitude=\(place.lon)&method=\(method)") else { return nil }
+        return await fetch(url, date: date, place: place)
+    }
+
+    private static func fetch(_ url: URL, date: Date, place: UserPlace) async -> [Prayer]? {
+        var r = URLRequest(url: url, timeoutInterval: 15)
+        r.setValue("AZTV/1.0", forHTTPHeaderField: "User-Agent")
+        guard let (data, _) = try? await URLSession.shared.data(for: r),
+              let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let dataObj = root["data"] as? [String: Any],
+              let timings = dataObj["timings"] as? [String: String] else { return nil }
+        // The API answers with the day's timings in the city's local
+        // time ("05:12"); anything after a space is a zone suffix.
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = place.timeZone
         let comps = cal.dateComponents([.year, .month, .day], from: date)
-        guard let midnight = cal.date(from: comps) else { return [] }
-        let tzHours = Double(place.timeZone.secondsFromGMT(for: midnight.addingTimeInterval(43_200))) / 3600
-
-        // Julian day at local noon.
-        let y = Double(comps.year!), m = Double(comps.month!), d = Double(comps.day!)
-        var Y = y, M = m
-        if M <= 2 { Y -= 1; M += 12 }
-        let A = floor(Y / 100), B = 2 - A + floor(A / 4)
-        let jd = floor(365.25 * (Y + 4716)) + floor(30.6001 * (M + 1)) + d + B - 1524.5 - place.lon / 360
-
-        func sun(_ jd: Double) -> (decl: Double, eqt: Double) {
-            let D = jd - 2451545.0
-            let g = fixAngle(357.529 + 0.98560028 * D), q = fixAngle(280.459 + 0.98564736 * D)
-            let L = fixAngle(q + 1.915 * sinD(g) + 0.020 * sinD(2 * g))
-            let e = 23.439 - 0.00000036 * D
-            let RA = atan2D(cosD(e) * sinD(L), cosD(L)) / 15
-            return (asinD(sinD(e) * sinD(L)), q / 15 - fixHour(RA))
+        func at(_ key: String) -> Date? {
+            guard let raw = timings[key]?.split(separator: " ").first,
+                  let colon = raw.firstIndex(of: ":"),
+                  let h = Int(raw[..<colon]),
+                  let m = Int(raw[raw.index(after: colon)...]) else { return nil }
+            var c2 = comps; c2.hour = h; c2.minute = m; c2.second = 0
+            return cal.date(from: c2)
         }
-        let lat = place.lat
-        func noon(_ t: Double) -> Double { fixHour(12 - sun(jd + t).eqt) }
-        func angleTime(_ angle: Double, _ t: Double, ccw: Bool) -> Double {
-            let s = sun(jd + t)
-            let v = (-sinD(angle) - sinD(s.decl) * sinD(lat)) / (cosD(s.decl) * cosD(lat))
-            let h = acosD(min(1, max(-1, v))) / 15
-            return noon(t) + (ccw ? -h : h)
+        let keys = ["Fajr", "Sunrise", "Dhuhr", "Asr", "Maghrib", "Isha"]
+        var out: [Prayer] = []
+        for (key, name) in zip(keys, names) {
+            guard let t = at(key) else { return nil }  // a partial day is no day
+            out.append(Prayer(name: name, time: t))
         }
-        func asrTime(_ t: Double) -> Double {
-            let s = sun(jd + t)
-            let angle = -acotD(1 + tanD(abs(lat - s.decl)))
-            return angleTime(angle, t, ccw: false)
-        }
-        let saudi = place.countryCode.uppercased() == "SA"
-        let fajrAngle = saudi ? 18.5 : 18.0
-        let fajr = angleTime(fajrAngle, 5 / 24, ccw: true)
-        let sunrise = angleTime(0.833, 6 / 24, ccw: true)
-        let dhuhr = noon(12 / 24)
-        let asr = asrTime(13 / 24)
-        let maghrib = angleTime(0.833, 18 / 24, ccw: false)
-        let ramadan = Calendar(identifier: .islamicUmmAlQura).component(.month, from: date) == 9
-        let isha = saudi ? maghrib + (ramadan ? 2 : 1.5) : angleTime(17, 18 / 24, ccw: false)
-
-        func at(_ hours: Double) -> Date {
-            let local = hours + tzHours - place.lon / 15
-            return midnight.addingTimeInterval((local * 3600).rounded())
-        }
-        return [Prayer(name: "الفجر", time: at(fajr)), Prayer(name: "الشروق", time: at(sunrise)), Prayer(name: "الظهر", time: at(dhuhr)),
-                Prayer(name: "العصر", time: at(asr)), Prayer(name: "المغرب", time: at(maghrib)), Prayer(name: "العشاء", time: at(isha))]
+        return out
     }
 
-    /// The next of the five prayers (sunrise skipped).
-    static func next(after now: Date, at place: UserPlace) -> Prayer? {
-        let today = day(now, at: place).filter { $0.name != "الشروق" }
-        if let n = today.first(where: { $0.time > now }) { return n }
-        return day(now.addingTimeInterval(86_400), at: place).first
+    private static func dayString(_ date: Date, tz: TimeZone) -> String {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = tz
+        f.dateFormat = "dd-MM-yyyy"
+        return f.string(from: date)
+    }
+}
+
+/// Days until Ramadan, from the system Islamic (Umm al-Qura) calendar —
+/// never a hardcoded date. `daysUntil` counts whole days from today to
+/// 1 Ramadan; while Ramadan is running it counts down to 1 Shawwal
+/// instead (`daysLeft`).
+enum RamadanCountdown {
+    private static let hijri = Calendar(identifier: .islamicUmmAlQura)
+
+    static func isRamadan(_ date: Date = Date()) -> Bool {
+        hijri.component(.month, from: date) == 9
     }
 
-    private static func sinD(_ d: Double) -> Double { sin(d * .pi / 180) }
-    private static func cosD(_ d: Double) -> Double { cos(d * .pi / 180) }
-    private static func tanD(_ d: Double) -> Double { tan(d * .pi / 180) }
-    private static func asinD(_ x: Double) -> Double { asin(x) * 180 / .pi }
-    private static func acosD(_ x: Double) -> Double { acos(x) * 180 / .pi }
-    private static func atan2D(_ y: Double, _ x: Double) -> Double { atan2(y, x) * 180 / .pi }
-    private static func acotD(_ x: Double) -> Double { atan(1 / x) * 180 / .pi }
-    private static func fixAngle(_ a: Double) -> Double { let r = a.truncatingRemainder(dividingBy: 360); return r < 0 ? r + 360 : r }
-    private static func fixHour(_ a: Double) -> Double { let r = a.truncatingRemainder(dividingBy: 24); return r < 0 ? r + 24 : r }
+    /// Whole days from today until 1 Ramadan (0 when today is 1 Ramadan).
+    static func daysUntil(_ date: Date = Date()) -> Int? {
+        let y = hijri.component(.year, from: date)
+        let m = hijri.component(.month, from: date)
+        let targetYear = m < 9 ? y : y + 1
+        guard let target = hijri.date(from: DateComponents(year: targetYear, month: 9, day: 1)) else { return nil }
+        return Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: date),
+                                               to: Calendar.current.startOfDay(for: target)).day
+    }
+
+    /// Whole days left of Ramadan, counting down to 1 Shawwal. Nil outside Ramadan.
+    static func daysLeft(_ date: Date = Date()) -> Int? {
+        guard isRamadan(date) else { return nil }
+        let y = hijri.component(.year, from: date)
+        guard let eid = hijri.date(from: DateComponents(year: y, month: 10, day: 1)) else { return nil }
+        return Calendar.current.dateComponents([.day], from: Calendar.current.startOfDay(for: date),
+                                               to: Calendar.current.startOfDay(for: eid)).day
+    }
 }

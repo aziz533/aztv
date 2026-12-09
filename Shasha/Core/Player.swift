@@ -71,14 +71,14 @@ enum Player {
                      channel: Channel? = nil) {
         if let channel { RecentChannels.record(channel) }
         NowPlaying.duration = 0
-        configureAudioSession()
+        PlaybackSettings.configureAudioSession()
         // Phase 5: the chain is Apple → KSPlayer (tvOS) → VLC → Apple
         // (only for containers Apple opens). A dead engine never shows
         // a black screen: the next engine is tried with a short message.
         if forceEngine == .vlc || (forceEngine == nil && (needsVLC(url, container: container) || hints.useAppPlayer)) {
             playWithVLC(url: url, title: title ?? "", startAt: startAt,
-                        subtitles: subtitles, knownBadges: infoBadges, hints: hints, onTick: onTick, onClose: onClose,
-                        attemptedEngines: attemptedEngines)
+                        subtitles: subtitles, container: container, knownBadges: infoBadges, hints: hints, onTick: onTick, onClose: onClose,
+                        attemptedEngines: attemptedEngines, channel: channel)
             onStart?()
             return
         }
@@ -141,8 +141,8 @@ enum Player {
         // If Apple's player rejects the stream (e.g. HEVC in MPEG-TS), reopen it in VLC automatically.
         let vlcFallback: @MainActor () -> Void = {
             playWithVLC(url: url, title: title ?? "", startAt: startAt, subtitles: subtitles,
-                        knownBadges: infoBadges, hints: hints, onTick: onTick, onClose: onClose,
-                        attemptedEngines: attemptedEngines + [.apple])
+                        container: container, knownBadges: infoBadges, hints: hints, onTick: onTick, onClose: onClose,
+                        attemptedEngines: attemptedEngines + [.apple], channel: channel)
         }
 
         #if os(tvOS)
@@ -180,10 +180,12 @@ enum Player {
     }
 
     static func playWithVLC(url: URL, title: String, startAt: Double, subtitles: SubtitleRequest?,
+                                    container: String? = nil,
                                     knownBadges: [String] = [],
                                     hints: PlaybackHints = PlaybackHints(),
                                     onTick: ((Double, Bool) -> Void)?, onClose: ((Double) -> Void)?,
-                                    attemptedEngines: [PlaybackEngine] = []) {
+                                    attemptedEngines: [PlaybackEngine] = [],
+                                    channel: Channel? = nil) {
         #if os(tvOS) && canImport(KSPlayer)
         // Apple TV: every stream Apple's player can't open (MKV files, live MPEG-TS channels, Xtream films)
         // goes to KSPlayer — hardware decoding, real HDR / Dolby Vision base layer, TV frame-rate matching.

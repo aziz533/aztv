@@ -54,7 +54,7 @@ actor XMLTVService {
     func search(url: URL, channels: [Channel], query: String) async -> [(channel: Channel, program: EPGProgram)] {
         let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard term.count >= 2, let guide = await load(url) else { return [] }
-        var hits: [(Channel, EPGProgram)] = []
+        var hits: [(channel: Channel, program: EPGProgram)] = []
         for channel in channels {
             let list: [EPGProgram]
             if let tvgId = channel.tvgId, let found = guide.byId[tvgId] { list = found }
@@ -62,7 +62,7 @@ actor XMLTVService {
             hits += list.filter {
                 $0.title.localizedCaseInsensitiveContains(term)
                     || ($0.description?.localizedCaseInsensitiveContains(term) ?? false)
-            }.map { (channel, $0) }
+            }.map { (channel: channel, program: $0) }
         }
         return hits.sorted { $0.program.start < $1.program.start }
     }
@@ -77,9 +77,10 @@ actor XMLTVService {
               let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
               !data.isEmpty else { return nil }
         let xml = Self.gunzipped(data) ?? data
-        guard let guide = await Task.detached(priority: .userInitiated) {
+        let parsed = await Task.detached(priority: .userInitiated) {
             Self.parse(xml)
-        }.value else { return nil }
+        }.value
+        guard let guide = parsed else { return nil }
         cache[url] = guide
         return guide
     }

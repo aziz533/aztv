@@ -123,6 +123,13 @@ struct SettingsView: View {
         }
     }
 
+    /// 2026-12-09: "مساحتي" — the display name and city, per profile.
+    /// Saved to the active profile's namespace (`SpaceProfile`); the
+    /// header of My Space and its weather / prayer times follow them.
+    @State private var spaceName = SpaceProfile.name
+    @State private var spacePlace = SpaceProfile.place
+    @State private var editingSpace = false
+
     @State private var pane: Pane? = .accounts
 
     var body: some View {
@@ -219,6 +226,7 @@ struct SettingsView: View {
                 xtreamSection
                 playlistSection
                 ProfilesSection()
+                spaceIdentitySection
                 ShareSection()
             case .links:
                 traktSection
@@ -267,6 +275,47 @@ struct SettingsView: View {
             Button("إلغاء", role: .cancel) { pendingDelete = nil }
         } message: {
             Text("ستختفي قنواته وأفلامه من التطبيق، ويمكنك إضافته مرة أخرى في أي وقت.")
+        }
+    }
+
+    // MARK: My Space identity (2026-12-09)
+
+    /// The two open fields any user can fill: their name and their
+    /// city. Saved per profile (`SpaceProfile`); the name appears at
+    /// the top of My Space and the city drives its weather and prayer
+    /// times. The city picker reuses `ProfileEditor` (Saudi quick
+    /// cities + worldwide search, no key).
+    private var spaceIdentitySection: some View {
+        Section {
+            TextField("اسمك (يظهر أعلى «مساحتي»)", text: $spaceName)
+                .onSubmit { SpaceProfile.name = spaceName.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .onChange(of: spaceName) { _, _ in SpaceProfile.name = spaceName }
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("المدينة").font(.headline)
+                    Text("\(spacePlace.name)\(spacePlace.country.isEmpty ? "" : "، \(spacePlace.country)") — الطقس ومواقيت الصلاة يتبعانها")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("تغيير") { editingSpace = true }
+            }
+        } header: {
+            Text("مساحتي — الاسم والمدينة")
+        } footer: {
+            Text("يُحفظان لكل ملف شخصي على حدة، ويظهران أعلى «مساحتي».")
+        }
+        // The name/city can also change from My Space's own edit
+        // button; re-read when this section appears.
+        .onAppear {
+            spaceName = SpaceProfile.name
+            spacePlace = SpaceProfile.place
+        }
+        .fullScreen(isPresented: $editingSpace) {
+            ProfileEditor(name: spaceName, place: spacePlace) { n, p in
+                spaceName = n; spacePlace = p
+                SpaceProfile.name = n; SpaceProfile.place = p
+                editingSpace = false
+            }
         }
     }
 
@@ -386,7 +435,7 @@ struct SettingsView: View {
                 .foregroundStyle(.secondary)
             // Phase 8: poster shape/size and the per-poster toggles are
             // advanced appearance — collapsed by default, theme stays out.
-            DisclosureGroup("خيارات متقدمة", isExpanded: $showAdvancedAppearance) {
+            PlatformDisclosureGroup("خيارات متقدمة", isExpanded: $showAdvancedAppearance) {
                 Picker("شكل البوسترات", selection: $posterStyle) {
                     ForEach(PosterStyle.allCases) { Text($0.label).tag($0.rawValue) }
                 }
@@ -421,7 +470,7 @@ struct SettingsView: View {
                     Spacer()
                     Text("\(Int(heroDim * 100))٪").foregroundStyle(.secondary).monospacedDigit()
                 }
-                Slider(value: $heroDim, in: 0.35...0.95, step: 0.05)
+                PlatformSlider(value: $heroDim, in: 0.35...0.95, step: 0.05)
             }
             Toggle("إظهار طاقم العمل في Hero", isOn: $heroShowCast)
             // Phase 4 Hero motion: Ken Burns drift, still, or silent
@@ -490,7 +539,7 @@ struct SettingsView: View {
         // Phase 8: API keys are developer options — collapsed by default.
         if isAdvanced {
             Section {
-                DisclosureGroup("مفاتيح الترجمة من الإنترنت (متقدم)", isExpanded: $showOnlineSubtitleKeys) {
+                PlatformDisclosureGroup("مفاتيح الترجمة من الإنترنت (متقدم)", isExpanded: $showOnlineSubtitleKeys) {
                     SecureField("مفتاح SubDL (الأقوى للعربي) — subdl.com", text: $subdlKey)
                     SecureField("مفتاح OpenSubtitles.com — opensubtitles.com/consumers", text: $openSubsKey)
                     SecureField("مفتاح Wyzie Subs — sub.wyzie.io/redeem", text: $wyzieKey)
@@ -540,7 +589,7 @@ struct SettingsView: View {
             Toggle("مطابقة الشاشة للفيديو (4K، HDR، Dolby Vision، معدل الإطارات)", isOn: $matchContent)
             // Phase 8: passthrough, the quality badge and auto-skip are
             // advanced playback — collapsed by default.
-            DisclosureGroup("خيارات متقدمة", isExpanded: $showAdvancedPlayback) {
+            PlatformDisclosureGroup("خيارات متقدمة", isExpanded: $showAdvancedPlayback) {
                 Toggle("تمرير الصوت إلى جهاز الاستقبال (Dolby Digital / Atmos)", isOn: $audioPassthrough)
                 Text("مفعّل: يصل الصوت الرقمي إلى جهاز الاستقبال دون فك ترميز، فيسمع Atmos كما هو. متوقف: يفك النظام الترميز إلى PCM متعدد القنوات. على Mac بلا جهاز صوت خارجي لا فرق يُسمع — السماعات الداخلية تستقبل PCM دائماً.")
                     .font(.caption)

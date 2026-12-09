@@ -325,9 +325,13 @@ AZ.screens.home = function () {
     var any = false;
     heroHost = el('div');
     scroll.appendChild(heroHost);
-    /* Rows editor entry (Phase 3). */
-    scroll.appendChild(el('div', { style: { textAlign: 'left', margin: '0 .6rem 1rem' } },
-      el('div.btn.f', { tabindex: -1, text: '⚙ تخصيص صفوف الرئيسية', onclick: function () { AZ.ui.push(AZ.screens.homeRows()); } })));
+    /* Rows editor entry (Phase 3) + Sports Mode entry (2026-12-09): the
+       mode opens as a pushed screen (AZ.ui.push), not a tab — the tabs,
+       their order and the start-tab logic stay untouched. */
+    scroll.appendChild(el('div', { style: { textAlign: 'left', margin: '0 .6rem 1rem' } }, [
+      el('div.btn.f', { tabindex: -1, text: '⚙ تخصيص صفوف الرئيسية', onclick: function () { AZ.ui.push(AZ.screens.homeRows()); } }),
+      el('div.btn.primary.f', { tabindex: -1, text: '⚽ وضع الرياضة', onclick: function () { AZ.ui.push(AZ.screens.sports()); } })
+    ]));
 
     var recent = AZ.store.recent().slice(0, 20);
     var favs = AZ.store.favs(), favList = Object.keys(favs).map(function (k) { return favs[k]; });
@@ -1500,6 +1504,40 @@ AZ.screens.settings = function () {
       line(jf.name + ' — ' + jf.user, jf.server + '  —  اضغط لتسجيل الخروج', function () {
         AZ.ui.confirm('تسجيل الخروج من ' + jf.name + '؟', 'خروج', function () { AZ.store.saveJellyfin(null); changed(); });
       })] : [el('div.btn.f', { tabindex: -1, text: '+ إضافة سيرفر Jellyfin', onclick: addJellyfin })]));
+
+    /* 2026-12-09 — «مساحتي»: الاسم والمدينة (خيار مفتوح لأي مستخدم).
+       يُحفظان في AZ.store لكل ملف شخصي (AZ.space.name/setPlace مع
+       مفاتيح space.name.<profile> / space.place.<profile>)، ويظهران أعلى
+       «مساحتي»، ويتغيّر الطقس ومواقيت الصلاة حسب المدينة. المدينة
+       تُفسَّر عبر Geocoding في Open-Meteo (بلا مفتاح)؛ وزر «اختيار من
+       قائمة» يفتح المحرر الكامل (مدن السعودية + بحث عن أي مدينة). */
+    if (AZ.space) {
+      var spName = AZ.ui.field('اسمك (يظهر أعلى «مساحتي»)', AZ.space.name(), {});
+      spName.input.addEventListener('change', function () { AZ.space.setName(spName.input.value.trim()); AZ.toast('تم حفظ الاسم'); });
+      spName.input.addEventListener('blur', function () { AZ.space.setName(spName.input.value.trim()); });
+      var spCity = AZ.ui.field('مدينتك (للطقس ومواقيت الصلاة)', AZ.space.place().name, {});
+      var cityStatus = el('div.muted', { style: { fontSize: '1.9rem', marginTop: '.6rem' }, text: 'اكتب اسم المدينة ثم انتقل للحقل التالي — تُفسَّر تلقائياً عبر Geocoding.' });
+      var saveCity = function () {
+        var q = spCity.input.value.trim();
+        if (!q) return;
+        cityStatus.textContent = 'جارِ البحث عن المدينة…';
+        AZ.space.search(q).then(function (list) {
+          if (!list.length) { cityStatus.textContent = 'لم أجد مدينة بهذا الاسم — جرّب اسماً آخر أو اختر من القائمة.'; return; }
+          var p = list[0];
+          if (p.cc === 'SA') p.off = 10800;
+          AZ.space.setPlace(p);
+          spCity.input.value = p.name;
+          cityStatus.textContent = 'المدينة الحالية: ' + p.name + (p.country ? ' · ' + p.country : '');
+          AZ.toast('تم حفظ المدينة: ' + p.name);
+        }).catch(function () { cityStatus.textContent = 'تعذّر البحث عن المدينة — تحقق من الاتصال.'; });
+      };
+      spCity.input.addEventListener('change', saveCity);
+      spCity.input.addEventListener('blur', saveCity);
+      scroll.appendChild(section('مساحتي — الاسم والمدينة', [
+        spName.node, spCity.node, cityStatus,
+        line('اختيار المدينة من قائمة', 'مدن السعودية + بحث عن أي مدينة في العالم', function () { AZ.space.editor(build); })
+      ]));
+    }
 
     var s = AZ.store.settings();
     /* Phase 8 — progressive disclosure: the essentials stay visible in

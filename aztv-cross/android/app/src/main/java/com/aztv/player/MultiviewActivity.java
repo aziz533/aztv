@@ -415,13 +415,13 @@ public class MultiviewActivity extends Activity {
             case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER:
                 if (bar.visible()) break;
                 toggleFocused(); return true;
-            case KeyEvent.KEYCODE_YELLOW: case KeyEvent.KEYCODE_BUTTON_Y:
+            case KeyEvent.KEYCODE_PROG_YELLOW: case KeyEvent.KEYCODE_BUTTON_Y:
                 if (bar.visible()) break;
                 swapFocused(); return true;
-            case KeyEvent.KEYCODE_GREEN: case KeyEvent.KEYCODE_BUTTON_X:
+            case KeyEvent.KEYCODE_PROG_GREEN: case KeyEvent.KEYCODE_BUTTON_X:
                 if (bar.visible()) break;
                 toggleLayout(); return true;
-            case KeyEvent.KEYCODE_RED: case KeyEvent.KEYCODE_BUTTON_B:
+            case KeyEvent.KEYCODE_PROG_RED: case KeyEvent.KEYCODE_BUTTON_B:
                 if (bar.visible()) break;
                 closeFocused(); return true;
             case KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE:

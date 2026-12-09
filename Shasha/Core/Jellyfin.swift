@@ -682,7 +682,7 @@ struct JellyfinClient: Hashable {
     /// transcode the server was told not to exceed elsewhere.
     func streamURL(itemId: String, playSessionId: String, maxBitrate: Int = 40_000_000) -> URL {
         let cap = maxBitrate > 0 ? maxBitrate : 40_000_000
-        url("Videos/\(itemId)/master.m3u8", [
+        return url("Videos/\(itemId)/master.m3u8", [
             "MediaSourceId": itemId, "DeviceId": Self.deviceId, "api_key": session.token,
             "PlaySessionId": playSessionId,
             "VideoCodec": "hevc,h264", "AudioCodec": "aac,ac3,eac3",

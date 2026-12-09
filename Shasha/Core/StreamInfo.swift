@@ -234,7 +234,7 @@ enum StreamInfoReader {
                         channels = Int(asbd.mChannelsPerFrame); rate = asbd.mSampleRate
                     }
                     var layoutSize = 0
-                    if let layout = CMAudioFormatDescriptionGetChannelLayout(d, &layoutSize),
+                    if let layout = CMAudioFormatDescriptionGetChannelLayout(d, sizeOut: &layoutSize),
                        AtmosDetector.isAtmosLayoutTag(layout.pointee.mChannelLayoutTag) {
                         atmosFromLayout = true
                     }

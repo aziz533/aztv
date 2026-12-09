@@ -82,7 +82,9 @@ enum TopShelfData {
     }
 }
 
-#if os(tvOS)
+// 2026-12-09: the legacy TVTopShelfProvider API is gone from the
+// current tvOS SDK; the Top Shelf Extension target provides the shelf.
+#if os(tvOS) && AZ_LEGACY_TOPSHELF
 import TVServices
 
 /// The tvOS Top Shelf provider: "Continue watching" above the AZ TV

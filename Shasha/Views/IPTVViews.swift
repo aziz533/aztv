@@ -346,7 +346,7 @@ struct EPGGuideView: View {
             VStack(alignment: .leading, spacing: 24) {
                 SectionTitle(text: "دليل البرامج", size: 52)
                 TextField("ابحث في البرامج — العنوان أو الوصف…", text: $query)
-                    .textFieldStyle(.roundedBorder)
+                    .platformRoundedBorder()
                     .font(.title3)
                 if query.trimmingCharacters(in: .whitespaces).count >= 2 {
                     searchSection

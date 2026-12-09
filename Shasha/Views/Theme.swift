@@ -254,7 +254,7 @@ struct AZLogo: View {
     var height: CGFloat = 60
 
     var body: some View {
-        HStack(spacing: height * 0.18, alignment: .center) {
+        HStack(alignment: .center, spacing: height * 0.18) {
             ZStack(alignment: .bottomTrailing) {
                 Text("AZ")
                     .font(Theme.display(height))

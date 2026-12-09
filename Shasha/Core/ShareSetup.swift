@@ -17,6 +17,7 @@ import CoreImage.CIFilterBuiltins
 /// The QR of a Jellyfin server address (in Settings) genuinely opens that
 /// server in the phone's browser, which is the useful half of QR sign-in
 /// we can do without a server of our own.
+@MainActor
 enum ShareSetup {
     struct Payload: Codable {
         var version: Int = 1

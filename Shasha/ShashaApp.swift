@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(tvOS)
+import UIKit
+#endif
 
 @main
 struct ShashaApp: App {
@@ -42,13 +45,65 @@ struct RootView: View {
     // Phase 3 Ambient Mode: a quiet slideshow after N minutes with no tab
     // change and no playback. Idle is measured coarsely (tab changes and
     // playback reset it); any tap or remote press on the slideshow exits.
+    // 2026-12-09: My Space hands over sooner — 90 s, in space mode
+    // (date/time/weather/next prayer/rotating dhikr, no backdrops) —
+    // because the page is already a calm screen.
     @State private var ambientVisible = false
-    @State private var idleMinutes = 0
+    @State private var ambientSpaceMode = false
+    @State private var idleSeconds = 0
     @AppStorage(SettingsKey.ambientEnabled) private var ambientEnabled = true
     @AppStorage(SettingsKey.ambientMinutes) private var ambientMinutes = 15
     // @State, not `let`: a Timer publisher created in the view's
     // initializer would be rebuilt on every re-render and never fire.
-    @State private var idleTimer = Timer.publish(every: 60, on: .main, in: .common).autoconnect()
+    // 30 s ticks: fine enough for the 90 s My Space handover and the
+    // minutes-long Library one alike.
+    @State private var idleTimer = Timer.publish(every: 30, on: .main, in: .common).autoconnect()
+    // 2026-12-09: the top tab bar hides when not in use and comes back
+    // on demand — Mac: the mouse over the toolbar strip; tvOS: focus
+    // moving to the tabs (see `showTabBar` / `armTabBarHide`). It is
+    // never hidden while the user is on it, and remote/keyboard
+    // navigation is never intercepted to achieve it.
+    @State private var tabBarVisible = true
+    #if os(tvOS)
+    @State private var tabBarHideTask: Task<Void, Never>?
+    #endif
+    // MARK: - Top tab bar auto-hide (2026-12-09)
+
+    /// Shows the top tab bar at once (unified motion rhythm) and
+    /// cancels any pending auto-hide. Called when focus moves onto
+    /// the tabs, when a tab is picked, and when a cover dismisses.
+    private func showTabBar() {
+        #if os(tvOS)
+        tabBarHideTask?.cancel()
+        tabBarHideTask = nil
+        #endif
+        if !tabBarVisible {
+            withAnimation(.easeOut(duration: Theme.motionStandard)) { tabBarVisible = true }
+        }
+    }
+
+    #if os(tvOS)
+    /// Hides the top tab bar 6 s after the last focus move away from
+    /// it, fading with the unified motion rhythm. Only tvOS arms this
+    /// timer — Mac hides on mouse exit instead. It is armed only from
+    /// the focus observer (focus left the tabs) and from a tab change,
+    /// never while focus is on the bar itself, and it never intercepts
+    /// a remote press: the observer only reads focus changes.
+    /// UNTESTED ASSUMPTION (verify on a real Apple TV): after the bar
+    /// fades, pressing Up from the top row should move focus back onto
+    /// the (hidden) tab bar and the observer shows it again. If Up
+    /// does nothing while the bar is hidden, the kill switch is to
+    /// stop arming this timer (the bar then stays visible on tvOS).
+    private func armTabBarHide() {
+        tabBarHideTask?.cancel()
+        tabBarHideTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(6))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: Theme.motionStandard)) { tabBarVisible = false }
+        }
+    }
+    #endif
+
     #if DEBUG
     @State private var debugCover = false
     @State private var debugPick: DebugPick?
@@ -71,6 +126,10 @@ struct RootView: View {
                 .platformMargins()
                 .tabItem { Label("مساحتي", systemImage: "person.crop.circle") }
                 .tag(10)
+            SportsModeTab()
+                .platformMargins()
+                .tabItem { Label("الرياضة", systemImage: "sportscourt") }
+                .tag(6)
             IPTVTab()
                 .platformMargins()
                 .tabItem { Text("القنوات") }
@@ -88,6 +147,21 @@ struct RootView: View {
                 .tag(4)
         }
         .background(AppBackground())
+        .tabBarAutoHide(visible: tabBarVisible)
+        #if os(macOS)
+        // The tab bar lives in the window toolbar, not in the SwiftUI
+        // content, so only a window-level mouse monitor can see the
+        // pointer over it (see `TabBarHoverMonitor`).
+        .background(TabBarHoverWindowView())
+        .onAppear {
+            let binding = $tabBarVisible
+            TabBarHoverMonitor.shared.install { hovering in
+                withAnimation(.easeOut(duration: Theme.motionStandard)) {
+                    binding.wrappedValue = hovering
+                }
+            }
+        }
+        #endif
         .fullScreen(item: $iptv.audioPickerFor) { video in
             ChannelPickerView(title: "صوت من أي قناة؟", exclude: video) { audio in
                 iptv.audioPickerFor = nil
@@ -144,21 +218,65 @@ struct RootView: View {
         #endif
         // Phase 3 Ambient Mode: quiet slideshow on idle (home tab only,
         // never while anything is playing). Any tab change resets the clock.
+        // 2026-12-09: My Space (tab 10) hands over after 90 s in space
+        // mode; the Library (tab 0) keeps the user's minutes.
         .fullScreen(isPresented: $ambientVisible) {
-            AmbientModeView { ambientVisible = false; idleMinutes = 0 }
+            AmbientModeView(spaceMode: ambientSpaceMode) { ambientVisible = false; idleSeconds = 0 }
         }
         .onReceive(idleTimer) { _ in
-            guard ambientEnabled, !ambientVisible, tab == 0,
+            guard ambientEnabled, !ambientVisible, tab == 0 || tab == 10,
                   iptv.dual == nil, iptv.multi == nil, iptv.audioPickerFor == nil else {
-                if iptv.dual != nil || iptv.multi != nil { idleMinutes = 0 }
+                if iptv.dual != nil || iptv.multi != nil { idleSeconds = 0 }
                 return
             }
-            idleMinutes += 1
-            if idleMinutes >= max(5, ambientMinutes) { ambientVisible = true }
+            idleSeconds += 30
+            let threshold = tab == 10 ? 90 : max(5, ambientMinutes) * 60
+            if idleSeconds >= threshold {
+                ambientSpaceMode = (tab == 10)
+                ambientVisible = true
+                idleSeconds = 0
+            }
         }
-        .onChange(of: tab) { _, _ in idleMinutes = 0 }
+        .onChange(of: tab) { _, _ in
+            idleSeconds = 0
+            #if os(tvOS)
+            // A fresh tab shows its bar, then it fades while browsing.
+            showTabBar()
+            armTabBarHide()
+            #endif
+        }
+        #if os(tvOS)
+        // tvOS: the tab bar shows when focus moves onto it and fades
+        // 6 s after focus leaves it. This only OBSERVES focus changes
+        // (UIFocus notification) — it never intercepts a remote press,
+        // so navigation cannot break here. See `armTabBarHide`.
+        .onReceive(NotificationCenter.default.publisher(for: NSNotification.Name(rawValue: "UIFocusDidUpdateNotification"))) { note in
+            guard let ctx = note.userInfo?["UIFocusUpdateContextKey"] as? UIFocusUpdateContext,
+                  let next = ctx.nextFocusedItem as? UIView else { return }
+            var v: UIView? = next
+            var onTabBar = false
+            while let cur = v {
+                if cur is UITabBar { onTabBar = true; break }
+                v = cur.superview
+            }
+            if onTabBar {
+                showTabBar()
+            } else {
+                armTabBarHide()
+            }
+        }
+        // A dismissed player/picker/ambient screen returns focus to
+        // content — show the bar again rather than leaving the user
+        // under a hidden one.
+        .onChange(of: iptv.dual?.id) { _, new in if new == nil { showTabBar() } }
+        .onChange(of: iptv.multi?.id) { _, new in if new == nil { showTabBar() } }
+        .onChange(of: iptv.audioPickerFor?.id) { _, new in if new == nil { showTabBar() } }
+        .onChange(of: ambientVisible) { _, new in if !new { showTabBar() } }
+        #endif
         // My Space without a server offers "فتح الإعدادات" — switch to the Settings tab.
         .onReceive(NotificationCenter.default.publisher(for: .azOpenSettings)) { _ in tab = 4 }
+        // Sports Mode entry from My Space — switch to the Sports tab.
+        .onReceive(NotificationCenter.default.publisher(for: .azOpenSports)) { _ in tab = 6 }
         .task { await TraktService.shared.loadWatched() }
         // Phase 3 Top Shelf: keep the "continue watching" cache fresh.
         .task { await TopShelfData.refresh() }
@@ -270,3 +388,80 @@ struct RootView: View {
     }
     #endif
 }
+
+// MARK: - Top tab bar auto-hide (2026-12-09)
+
+private extension View {
+    /// Hides the top tab bar when `visible` is false, fading with the
+    /// caller's animation transaction (unified motion rhythm).
+    /// `toolbarVisibility` (macOS 15 / tvOS 18) where available, else
+    /// the older `toolbar(_:for:)` — the app still targets macOS 14 /
+    /// tvOS 17, so both paths are needed.
+    @ViewBuilder
+    func tabBarAutoHide(visible: Bool) -> some View {
+        if #available(macOS 15, tvOS 18, *) {
+            self.toolbarVisibility(visible ? .visible : .hidden, for: .tabBar)
+        } else {
+            self.toolbar(visible ? .visible : .hidden, for: .tabBar)
+        }
+    }
+}
+
+#if os(macOS)
+import AppKit
+
+/// Mac: watches the mouse over the main window's top strip (the
+/// toolbar where the tab bar lives) and reports hover enter/exit.
+///
+/// The tab bar lives in the window toolbar, not in the SwiftUI
+/// content, so a hover overlay inside the TabView could never cover
+/// it — this window-level monitor is the only way to see the pointer
+/// there. It only observes: every event is returned untouched, so no
+/// click, scroll or key is ever swallowed. Installed once; the hover
+/// closure is refreshed from `RootView.onAppear` (it captures the
+/// tab-bar binding, which stays valid for the life of the view).
+final class TabBarHoverMonitor {
+    static let shared = TabBarHoverMonitor()
+    weak var window: NSWindow?
+    private var onHover: ((Bool) -> Void)?
+    private var installed = false
+    private var hovering = false
+
+    /// The top strip, in points from the top of the window: the
+    /// titlebar + the toolbar/tab bar (~52 pt) with a little margin.
+    private static let stripHeight: CGFloat = 72
+
+    func install(onHover: @escaping (Bool) -> Void) {
+        self.onHover = onHover
+        guard !installed else { return }
+        installed = true
+        NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] event in
+            guard let self, let window = self.window, event.window === window else { return event }
+            // Window coordinates: y = 0 at the bottom; the toolbar/tab
+            // bar is the top strip of the window.
+            let inside = event.locationInWindow.y > window.frame.height - Self.stripHeight
+            if inside != self.hovering {
+                self.hovering = inside
+                self.onHover?(inside)
+            }
+            return event
+        }
+    }
+}
+
+/// A zero-size background view whose only job is to report the main
+/// window to `TabBarHoverMonitor` (mirrors `ScrollCatcherView`).
+/// It never takes a click: `hitTest` returns nil, so every mouse
+/// event passes through to the tab bar and content beneath it.
+private struct TabBarHoverWindowView: NSViewRepresentable {
+    final class HostView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { TabBarHoverMonitor.shared.window = window }
+        }
+    }
+    func makeNSView(context: Context) -> HostView { HostView() }
+    func updateNSView(_ nsView: HostView, context: Context) {}
+}
+#endif

@@ -1,7 +1,14 @@
-/* "مساحتي": رياضية بالكامل (2026-12-08) — المباريات والجداول والدوريات
-   والألعاب فقط. سجل Trakt ومفضلاته وسجل المشاهدة انتقلوا إلى «لوحتي»
-   (dashboard.js)؛ وتبديل الملفات بقي لأنه بنية تحتية (لكل ملف مفضلته
-   و«متابعة المشاهدة» الخاصة به) لا قسم محتوى. */
+/* "مساحتي": صفحة عامة هادئة + ألعاب كرة القدم فقط (2026-12-09).
+   كل شيء رياضي (المباريات والجداول والدوريات وعدّاد الفانتازي) انتقل
+   إلى «وضع الرياضة» (sportsmode.js)؛ سجل Trakt ومفضلاته وسجل المشاهدة
+   في «لوحتي» (dashboard.js). يبقى هنا: ترويسة AZ.space.header (الاسم
+   والطقس والصلاة القادمة ومواقيت الصلاة وتاريخ اليوم وعدّاد رمضان)،
+   بطاقة الأذكار والتسبيح، تبديل الملفات (بنية تحتية: لكل ملف مفضلته
+   و«متابعة المشاهدة» الخاصة به)، وبطاقة إضافة الاشتراك/السيرفر،
+   وبطاقة الدخول إلى «وضع الرياضة»، وألعاب كرة القدم وحدها من المحتوى
+   الرياضي. بطاقات المباريات/الجداول وفتح القناة (matchCard/tableCard/
+   playMatch/pickSound) بقيت في هذا الملف لأن «وضع الرياضة» يستعملها —
+   هي دوال مشتركة، لا أقسام معروضة هنا. */
 function fmtMatchTime(d) {
   var now = new Date(), day = d.toDateString() === now.toDateString() ? 'اليوم'
     : new Date(now.getTime() + 86400000).toDateString() === d.toDateString() ? 'غدًا'
@@ -26,36 +33,72 @@ function matchCard(m, onclick) {
   function side(c) { return el('div', { style: { width: '13rem', textAlign: 'center' } }, [el('div', { style: { display: 'flex', justifyContent: 'center' } }, logoImg(c.logo, '7rem')), el('div', { style: { fontSize: '2rem', fontWeight: 700, marginTop: '.8rem' }, text: AZ.sports.arabicClub(c) })]); }
   var mid = m.hs !== null && m.hs !== undefined ? el('div', { dir: 'ltr', style: { fontSize: '4.4rem', fontWeight: 900 }, text: m.hs + ' - ' + m.as })
     : el('div.muted', { style: { fontSize: '3rem', fontWeight: 900 }, text: 'VS' });
-  var ch = m.uk.length ? m.uk.join('، ') : '';
+  var ch = AZ.sports.foreignLabel(m);
   return el('div.card.f', { tabindex: -1, onclick: onclick, style: { width: '42rem', padding: '2rem', background: '#211f1f' } }, [
     el('div', { style: { display: 'flex', justifyContent: 'space-between', fontSize: '1.9rem', marginBottom: '1.4rem' } }, [status, el('div.muted', { text: m.league.short })]),
     el('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between' } }, [side(m.home), mid, side(m.away)]),
     el('div.muted', { style: { fontSize: '1.7rem', marginTop: '1.4rem', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
-      text: (ch ? '🇬🇧 ' + ch + '  •  ' : '') + 'عربيًا: ' + m.league.arab })
+      text: (ch ? '🌍 ' + ch + '  •  ' : '') + 'عربيًا: ' + m.league.arab })
   ]);
 }
 
+/* 2026-12-09: a match opens the list of every channel in your subscription
+   that carries it — the foreign (European) broadcasters first, then the
+   Arabic ones, each list 4K/UHD/HDR first. Each channel: watch, picture +
+   Arabic commentary (two-channel screen), multiview, add to favourites. */
 function playMatch(m) {
   if (!hasIptv()) { AZ.toast('أضف اشتراك القنوات أولاً من الإعدادات'); return; }
-  AZ.toast('جارِ البحث عن القناة…');
+  AZ.toast('جارِ البحث عن القنوات…');
   AZ.channels.load().then(function (d) {
-    var names = m.uk.concat([m.league.arab]);
-    var ch = AZ.sports.findChannel(names, d.channels);
-    if (!ch) { AZ.toast('ما لقيت ' + names[0] + ' في قنواتك', 4000); return; }
+    var opts = AZ.sports.matchOptions(m, d.channels || []);
+    if (!opts.foreign.length && !opts.arabic.length) {
+      AZ.toast('ما لقيت ' + (AZ.sports.foreignNames(m)[0] || m.league.arab) + ' ولا ' + m.league.arab + ' في قنواتك', 4000); return;
+    }
     var title = AZ.sports.arabicClub(m.home) + ' × ' + AZ.sports.arabicClub(m.away);
     AZ.ui.modal(function (box, close) {
       box.appendChild(el('h2', { text: title }));
-      box.appendChild(el('p.muted', { style: { fontSize: '2rem' }, text: '📺 ' + ch.name }));
-      box.appendChild(el('div', null, [
-        el('div.btn.primary.f', { tabindex: -1, text: '▶ مشاهدة', onclick: function () {
-          close();
-          AZ.player.play({ url: ch.url, title: title, sub: ch.name, live: true, list: [ch], index: 0 });
-        } }),
-        el('div.btn.f', { tabindex: -1, text: '🔊 إضافة صوت من قناة أخرى', onclick: function () {
-          close();
-          setTimeout(function () { pickSound(ch, m, d.channels); }, 0);
-        } })
-      ]));
+      box.appendChild(el('p.muted', { style: { fontSize: '1.8rem', marginTop: 0 }, text: m.league.name + ' · القنوات اللي تنقل المباراة في اشتراكك — الأعلى جودة أولاً' }));
+      function row(ch) {
+        var fav = el('div.btn.f', { tabindex: -1, text: AZ.store.isFav(ch.id) ? '★ في المفضلة' : '☆ أضف للمفضلة', onclick: function () {
+          var on = AZ.store.toggleFav(ch);
+          fav.textContent = on ? '★ في المفضلة' : '☆ أضف للمفضلة';
+          AZ.toast(on ? 'أضيفت إلى المفضلة ★' : 'أزيلت من المفضلة');
+        } });
+        var kids = [];
+        if (AZ.sports.quality(ch) === 0) kids.push(el('span', { style: { background: '#e50914', color: '#fff', borderRadius: '1rem', padding: '.2rem 1rem', fontSize: '1.4rem', fontWeight: 900, marginInlineEnd: '1rem' }, text: '4K HDR' }));
+        kids.push(el('span.grow', { style: { fontSize: '2rem', fontWeight: 700 }, text: ch.name }));
+        return el('div', { style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '.6rem', padding: '.8rem 1.2rem', marginBottom: '.6rem', background: 'rgba(255,255,255,.05)', borderRadius: '1.2rem' } }, [
+          el('div', { style: { display: 'flex', alignItems: 'center', flex: '1 1 26rem', minWidth: 0 } }, kids),
+          el('div.btn.primary.f', { tabindex: -1, text: '▶ مشاهدة', onclick: function () {
+            close();
+            AZ.player.play({ url: ch.url, title: title, sub: ch.name, live: true, list: [ch], index: 0 });
+          } }),
+          el('div.btn.f', { tabindex: -1, text: '🔊 مع معلق عربي', onclick: function () {
+            close();
+            setTimeout(function () { pickSound(ch, m, d.channels); }, 0);
+          } }),
+          el('div.btn.f', { tabindex: -1, text: '▦ شاشة متعددة', onclick: function () {
+            close();
+            /* The picked channel plus the match's best Arabic channel; more
+               screens are added from the multiview panel as before. */
+            var list = [ch], ar = opts.arabic.filter(function (c) { return c.url !== ch.url; })[0];
+            if (ar) list.push(ar);
+            setTimeout(function () { AZ.player.multi(list, {}); }, 0);
+          } }),
+          fav
+        ]);
+      }
+      if (opts.foreign.length) {
+        box.appendChild(el('h3', { text: '🌍 القنوات الأجنبية' }));
+        opts.foreign.forEach(function (c) { box.appendChild(row(c)); });
+      } else {
+        box.appendChild(el('p.muted', { style: { fontSize: '1.7rem' }, text: 'ما لقيت قناة أجنبية للمباراة في اشتراكك (' + AZ.sports.foreignNames(m).slice(0, 4).join('، ') + ')' }));
+      }
+      if (opts.arabic.length) {
+        box.appendChild(el('h3', { text: 'القنوات العربية — ' + m.league.arab }));
+        opts.arabic.forEach(function (c) { box.appendChild(row(c)); });
+      }
+      box.appendChild(el('div', { style: { marginTop: '1.4rem' } }, [el('div.btn.f', { tabindex: -1, text: 'إغلاق', onclick: close })]));
     });
   });
 }
@@ -117,23 +160,20 @@ function tableCard(league, rows) {
   return box;
 }
 
-function fplCard(p, extra) {
-  return el('div.card.f', { tabindex: -1, style: { width: '24rem' } }, [
-    el('div', { style: { height: '17rem', background: '#33302f', display: 'flex', justifyContent: 'center', alignItems: 'flex-end' } }, logoImg(p.photo, '14rem')),
-    el('div', { style: { padding: '1.2rem' } }, [
-      el('div', { style: { fontWeight: 800, fontSize: '2.3rem' }, text: p.web }),
-      el('div.muted', { style: { fontSize: '1.8rem' }, text: p.team.arabic + ' · ' + p.posAr }),
-      el('div', { dir: 'ltr', style: { fontSize: '1.9rem', marginTop: '.6rem', textAlign: 'right' }, text: '£' + p.price.toFixed(1) + 'm  ·  ' + extra })
-    ])
-  ]);
-}
-
 AZ.screens.myspace = function () {
-  var root, timer, fantasyData = null;
+  var root, fantasyData = null;
   function build() {
     clear(root);
     var scroll = root.appendChild(el('div.scroll.sy', { 'data-region': 'content' }));
     scroll.appendChild(AZ.space.header());
+    /* 2026-12-09 — دخول «وضع الرياضة»: مباريات مباشرة وجدول وقنوات رياضة
+       في شاشة مخصصة (sportsmode.js)؛ أقسام «مساحتي» نفسها تبقى كما هي. */
+    var spBox = scroll.appendChild(el('div.box', { style: { display: 'flex', alignItems: 'center', gap: '2rem', flexWrap: 'wrap' } }));
+    spBox.appendChild(el('div.grow', null, [
+      el('div', { style: { fontWeight: 900, fontSize: '2.8rem' }, text: '⚽ وضع الرياضة' }),
+      el('div.muted', { style: { fontSize: '1.9rem', marginTop: '.6rem' }, text: 'مباريات مباشرة وجدول وقنوات رياضة — واضغط أي مباراة لفتح قناتها أو لمشاهدتها بتعليق قناة أخرى.' })
+    ]));
+    spBox.appendChild(el('div.btn.primary.f', { tabindex: -1, text: 'فتح وضع الرياضة', onclick: function () { AZ.ui.push(AZ.screens.sports()); } }));
     /* Profiles (Phase 3): each person gets their own favourites + continue
        watching; an optional 4-digit PIN guards switching. Settings stay shared. */
     (function profilesRow() {
@@ -225,30 +265,8 @@ AZ.screens.myspace = function () {
       addBox.appendChild(el('div.btn.primary.f', { tabindex: -1, text: 'فتح الإعدادات', onclick: function () { AZ.ui.goTab('settings'); } }));
     }
 
-    var mt = scroll.appendChild(el('div'));
-    mt.appendChild(el('h2', { text: 'المباريات' }));
-    var mrow = mt.appendChild(el('div.row.sx'));
-    mrow.appendChild(AZ.ui.loading());
-    Promise.all(AZ.sports.LEAGUES.map(function (l) { return AZ.sports.matches(l).catch(function () { return []; }); })).then(function (r) {
-      var all = r[0].concat(r[1]).sort(function (a, b) { return a.date - b.date; });
-      // live first, then upcoming, then finished
-      var order = { live: 0, scheduled: 1, postponed: 2, finished: 3 };
-      all.sort(function (a, b) { return order[a.state] - order[b.state] || (a.state === 'finished' ? b.date - a.date : a.date - b.date); });
-      clear(mrow);
-      if (all.some(function (m) { return m.state === 'live'; })) $('h2', mt).textContent = 'مباريات مباشرة وقادمة 🔴';
-      if (!all.length) mrow.appendChild(el('div.muted', { text: 'لا توجد مباريات هذا الأسبوع' }));
-      all.forEach(function (m) { mrow.appendChild(matchCard(m, function () { playMatch(m); })); });
-      mt.appendChild(el('div.muted', { style: { fontSize: '1.9rem' }, text: 'اضغط على المباراة لفتح قناتها من قنواتك (القناة الأصلية بأعلى جودة، أو الناقل العربي).' }));
-    });
-
-
-    scroll.appendChild(el('h2', { text: 'ترتيب الدوري' }));
-    var trow = scroll.appendChild(el('div.row.sx', { style: { alignItems: 'flex-start' } }));
-    AZ.sports.LEAGUES.forEach(function (l) {
-      var holder = trow.appendChild(el('div', { style: { flex: 'none' } }));
-      AZ.sports.table(l).then(function (rows) { if (rows.length) holder.appendChild(tableCard(l, rows)); }).catch(function () { });
-    });
-
+    /* ألعاب كرة القدم — وحدها من المحتوى الرياضي في «مساحتي» (2026-12-09:
+       المباريات والجداول انتقلت إلى «وضع الرياضة»). */
     scroll.appendChild(el('h2', { text: 'ألعاب كورة' }));
     scroll.appendChild(el('div.muted', { style: { fontSize: '1.9rem', marginTop: '-1rem', marginBottom: '1rem' }, text: 'لغز رقم ' + AZ.quiz.dayNumber() + ' · دوري الأبطال، روشن، والبريميرليغ · نقاطك اليوم: ' + AZ.quiz.todayPoints() }));
     var grid = scroll.appendChild(el('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '2rem' } }));
@@ -265,15 +283,21 @@ AZ.screens.myspace = function () {
       ]));
     });
 
-    var fan = scroll.appendChild(el('div'));
-    AZ.sports.fantasy().then(function (f) { fantasyData = f; fan.appendChild(AZ.space.deadline(f)); }).catch(function () { });
+    /* بيانات الفانتازي للألعاب فقط (hl/badge/scout) — بلا عرض هنا؛ عدّاد
+       موعد الفانتازي انتقل مع بقية الرياضة إلى «وضع الرياضة». */
+    AZ.sports.fantasy().then(function (f) { fantasyData = f; }).catch(function () { });
 
-    /* 2026-12-08: Trakt (سجله ومفضلاته) وسجل المشاهدة انتقلا إلى «لوحتي»
-       — «مساحتي» رياضية بالكامل الآن. */
+    /* أذكار وتسبيح (2026-12-09): بطاقة ذكر تتبدل بهدوء كل 20 ثانية،
+       وعدّادات تسبيح/حمد/تكبير/استغفار تُحفظ لكل ملف. */
+    if (AZ.space.dhikrCard) scroll.appendChild(AZ.space.dhikrCard());
+    if (AZ.space.tasbihCard) scroll.appendChild(AZ.space.tasbihCard());
+
+    scroll.appendChild(el('div.muted', { style: { fontSize: '1.8rem', marginTop: '1rem' },
+      text: 'اترك الصفحة مفتوحة وسيظهر الوضع المحيطي بعد 90 ثانية من الخمول — شرائح هادئة من بوستراتك مع الساعة، وأي زر يوقفه.' }));
   }
   return {
-    render: function (n) { root = n; build(); timer = setInterval(function () { /* scores refresh */ }, 60000); },
-    destroy: function () { clearInterval(timer); }
+    render: function (n) { root = n; build(); },
+    destroy: function () { }
   };
 };
 

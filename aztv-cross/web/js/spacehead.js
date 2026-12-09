@@ -1,5 +1,17 @@
 /* Top of "مساحتي": your name and city (anywhere in the world), weather, next prayer with a countdown,
-   Makkah time, and today's date in Hijri and Gregorian. Ported from the Apple TV app (SpaceHeader, PrayerTimes). */
+   Makkah time, today's date in Hijri and Gregorian, Ramadan countdown, adhkar and tasbih.
+   Ported from the Apple TV app (SpaceHeader, PrayerTimes), reworked 2026-12-09:
+   - Prayer times come from the free Aladhan API by city (timingsByCity, Umm al-Qura
+     method 4), with a fallback to the same API by the city's coordinates; no keys
+     anywhere. If both fail (no internet) the prayer card says so explicitly —
+     no times are ever invented or silently computed.
+   - Weather comes from Open-Meteo by the city's coordinates (the city itself is
+     found with Open-Meteo Geocoding); no keys. Offline: an explicit error line.
+   - Name + city are stored per profile (AZ.store 'space.name.<profile>' /
+     'space.place.<profile>'), falling back to the old shared keys, so existing
+     viewers keep their name and city.
+   - Ramadan countdown is computed from the system Islamic calendar
+     (Intl islamic-umalqura), never from a hard-coded date. */
 AZ.space = (function () {
   var RIYADH = { name: 'الرياض', country: 'السعودية', cc: 'SA', lat: 24.7136, lon: 46.6753, tz: 'Asia/Riyadh', off: 10800 };
   var SAUDI = [
@@ -7,52 +19,19 @@ AZ.space = (function () {
     ['الدمام', 26.4207, 50.0888], ['الخبر', 26.2172, 50.1971], ['الطائف', 21.2703, 40.4158], ['أبها', 18.2164, 42.5053],
     ['تبوك', 28.3835, 36.5662], ['بريدة', 26.3260, 43.9750]
   ];
-  function place() { return AZ.store.get('space.place', RIYADH); }
-  function setPlace(p) { AZ.store.set('space.place', p); }
-  function name() { return AZ.store.get('space.name', ''); }
-
-  /* ---------- prayer times (Umm al-Qura in Saudi Arabia, Muslim World League elsewhere; Asr shadow 1) ---------- */
-  function rad(d) { return d * Math.PI / 180; }
-  function deg(r) { return r * 180 / Math.PI; }
-  function sinD(d) { return Math.sin(rad(d)); } function cosD(d) { return Math.cos(rad(d)); } function tanD(d) { return Math.tan(rad(d)); }
-  function fixA(a) { a = a % 360; return a < 0 ? a + 360 : a; } function fixH(a) { a = a % 24; return a < 0 ? a + 24 : a; }
-  function hijriMonth(ms) {
-    try { return Number(new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { month: 'numeric' }).format(new Date(ms)).replace(/\D/g, '')); } catch (e) { return 0; }
+  function profSuffix() { try { var id = AZ.store.activeProfile(); return id ? '.' + id : ''; } catch (e) { return ''; } }
+  function place() {
+    var p = AZ.store.get('space.place' + profSuffix(), null);
+    if (p) return p;
+    return AZ.store.get('space.place', RIYADH);
   }
-  /* dayStart: local midnight of the place, as a UTC timestamp. */
-  function prayerDay(dayStart, p) {
-    var off = (p.off || 0) / 3600, d = new Date(dayStart + (p.off || 0) * 1000);
-    var Y = d.getUTCFullYear(), M = d.getUTCMonth() + 1, Dd = d.getUTCDate();
-    if (M <= 2) { Y -= 1; M += 12; }
-    var A = Math.floor(Y / 100), B = 2 - A + Math.floor(A / 4);
-    var jd = Math.floor(365.25 * (Y + 4716)) + Math.floor(30.6001 * (M + 1)) + Dd + B - 1524.5 - p.lon / 360;
-    function sun(j) {
-      var D = j - 2451545.0, g = fixA(357.529 + 0.98560028 * D), q = fixA(280.459 + 0.98564736 * D);
-      var L = fixA(q + 1.915 * sinD(g) + 0.020 * sinD(2 * g)), e = 23.439 - 0.00000036 * D;
-      var RA = deg(Math.atan2(cosD(e) * sinD(L), cosD(L))) / 15;
-      return { decl: deg(Math.asin(sinD(e) * sinD(L))), eqt: q / 15 - fixH(RA) };
-    }
-    function noon(t) { return fixH(12 - sun(jd + t).eqt); }
-    function angleTime(angle, t, ccw) {
-      var s = sun(jd + t), v = (-sinD(angle) - sinD(s.decl) * sinD(p.lat)) / (cosD(s.decl) * cosD(p.lat));
-      var h = deg(Math.acos(Math.min(1, Math.max(-1, v)))) / 15;
-      return noon(t) + (ccw ? -h : h);
-    }
-    function asrTime(t) { var s = sun(jd + t); return angleTime(-deg(Math.atan(1 / (1 + tanD(Math.abs(p.lat - s.decl))))), t, false); }
-    var saudi = String(p.cc || '').toUpperCase() === 'SA';
-    var fajr = angleTime(saudi ? 18.5 : 18, 5 / 24, true), sunrise = angleTime(0.833, 6 / 24, true), dhuhr = noon(12 / 24),
-      asr = asrTime(13 / 24), maghrib = angleTime(0.833, 18 / 24, false);
-    var ramadan = hijriMonth(dayStart + 43200000) === 9;
-    var isha = saudi ? maghrib + (ramadan ? 2 : 1.5) : angleTime(17, 18 / 24, false);
-    function at(h) { return dayStart + Math.round((h + off - p.lon / 15) * 3600) * 1000; }
-    return [['الفجر', at(fajr)], ['الشروق', at(sunrise)], ['الظهر', at(dhuhr)], ['العصر', at(asr)], ['المغرب', at(maghrib)], ['العشاء', at(isha)]];
+  function setPlace(p) { AZ.store.set('space.place' + profSuffix(), p); }
+  function name() {
+    var n = AZ.store.get('space.name' + profSuffix(), null);
+    if (n !== null && n !== undefined) return n;
+    return AZ.store.get('space.name', '');
   }
-  function dayStartOf(ms, p) { var o = (p.off || 0) * 1000; return Math.floor((ms + o) / 86400000) * 86400000 - o; }
-  function nextPrayer(now, p) {
-    var today = prayerDay(dayStartOf(now, p), p).filter(function (x) { return x[0] !== 'الشروق'; });
-    for (var i = 0; i < today.length; i++) if (today[i][1] > now) return today[i];
-    return prayerDay(dayStartOf(now, p) + 86400000, p)[0];
-  }
+  function setName(n) { AZ.store.set('space.name' + profSuffix(), n); }
 
   /* ---------- formatting ---------- */
   var AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
@@ -69,6 +48,88 @@ AZ.space = (function () {
   }
   function gregorian(ms) { var d = new Date(ms + 10800000); return ar(d.getUTCDate()) + ' ' + GMONTHS[d.getUTCMonth()] + ' ' + ar(d.getUTCFullYear()) + ' م'; }
   function weekday(ms) { return DAYS[new Date(ms + 10800000).getUTCDay()]; }
+
+  /* UTC offset (ms) of an IANA timezone at a given moment, via Intl. */
+  function tzOffsetMs(tz, ms) {
+    try {
+      var parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour12: false, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }).formatToParts(new Date(ms));
+      var o = {};
+      parts.forEach(function (p) { o[p.type] = p.value; });
+      var asUTC = Date.UTC(Number(o.year), Number(o.month) - 1, Number(o.day), Number(o.hour) % 24, Number(o.minute), Number(o.second));
+      return asUTC - Math.floor(ms / 1000) * 1000;
+    } catch (e) { return 0; }
+  }
+
+  /* ---------- prayer times (Aladhan API, free, no key) ----------
+     timingsByCity with the city's name, Umm al-Qura method (4). Some city
+     spellings (Arabic names) are not recognised by that endpoint, so a
+     failure falls back to the same API by the city's coordinates — same
+     source, same method, still no key. Both failing means offline: the
+     caller shows an explicit error, never invented times. Result:
+     { day: [[name, epochMs]...], tz } — cached per city+day for 6 h. */
+  var ptCache = {};
+  function prayerTimes(p, dayOffset) {
+    var d = new Date(Date.now() + (dayOffset || 0) * 86400000);
+    var ds = two(d.getDate()) + '-' + two(d.getMonth() + 1) + '-' + d.getFullYear();
+    var key = (p.name || '') + '|' + (p.lat || '') + '|' + ds;
+    var c = ptCache[key];
+    if (c && Date.now() - c.t < 21600000) return c.p;
+    function parse(r) {
+      var data = (r && r.data) || {}, t = data.timings, meta = data.meta || {};
+      var g = (data.date && data.date.gregorian) || {};
+      var tz = meta.timezone || p.tz || 'UTC';
+      var y = Number(g.year), mo = Number(g.month && g.month.number), da = Number(g.day);
+      if (!t || !t.Fajr || !y || !mo || !da) throw new Error('bad timings');
+      function at(hhmm) {
+        var a = String(hhmm || '').split(':');
+        var guess = Date.UTC(y, mo - 1, da, Number(a[0]) || 0, Number(a[1]) || 0);
+        var off = tzOffsetMs(tz, guess);
+        off = tzOffsetMs(tz, guess - off);
+        return guess - off;
+      }
+      return { day: [['الفجر', at(t.Fajr)], ['الشروق', at(t.Sunrise)], ['الظهر', at(t.Dhuhr)], ['العصر', at(t.Asr)], ['المغرب', at(t.Maghrib)], ['العشاء', at(t.Isha)]], tz: tz };
+    }
+    var byCity = 'https://api.aladhan.com/v1/timingsByCity/' + ds + '?city=' + encodeURIComponent(p.name || '') +
+      '&country=' + encodeURIComponent(p.country || '') + '&method=4';
+    var byCoords = 'https://api.aladhan.com/v1/timings/' + ds + '?latitude=' + p.lat + '&longitude=' + p.lon + '&method=4';
+    var pr = AZ.json(byCity, { timeout: 15000 }).then(parse).catch(function () {
+      return AZ.json(byCoords, { timeout: 15000 }).then(parse);
+    });
+    ptCache[key] = { t: Date.now(), p: pr };
+    return pr;
+  }
+  function nextPrayerFrom(pt, now) {
+    var today = pt.day.filter(function (x) { return x[0] !== 'الشروق'; });
+    for (var i = 0; i < today.length; i++) if (today[i][1] > now) return { name: today[i][0], at: today[i][1], tz: pt.tz };
+    return null;
+  }
+
+  /* ---------- Ramadan countdown (system Islamic calendar) ----------
+     Walks forward day by day (max ~380) with Intl islamic-umalqura until
+     1 Ramadan; if today is already in Ramadan, counts down to 1 Shawwal. */
+  function ramadanCountdown() {
+    try {
+      var fmt = new Intl.DateTimeFormat('en-u-ca-islamic-umalqura', { day: 'numeric', month: 'numeric' });
+      if (!fmt.formatToParts) return null;
+      var base = new Date(); base.setHours(0, 0, 0, 0);
+      var baseMs = base.getTime();
+      function parts(ms) {
+        var o = {};
+        fmt.formatToParts(new Date(ms)).forEach(function (x) { o[x.type] = x.value; });
+        return { day: Number(o.day), month: Number(o.month) };
+      }
+      var cur = parts(baseMs);
+      if (cur.month === 9) {
+        for (var i = 1; i <= 30; i++) { if (parts(baseMs + i * 86400000).month === 10) return { inRamadan: true, days: i }; }
+        return { inRamadan: true, days: 0 };
+      }
+      for (var j = 1; j <= 380; j++) {
+        var r = parts(baseMs + j * 86400000);
+        if (r.month === 9 && r.day === 1) return { inRamadan: false, days: j };
+      }
+    } catch (e) { }
+    return null;
+  }
 
   /* ---------- weather and city search (Open-Meteo, no key) ---------- */
   function weather(p) {
@@ -125,7 +186,7 @@ AZ.space = (function () {
       });
       box.appendChild(el('div', { style: { marginTop: '2rem' } }, [
         el('div.btn.primary.f', { tabindex: -1, text: 'حفظ', onclick: function () {
-          AZ.store.set('space.name', nf.input.value.trim());
+          setName(nf.input.value.trim());
           if (chosen.cc === 'SA') chosen.off = 10800;
           setPlace(chosen); close(); onSaved();
         } }),
@@ -133,7 +194,12 @@ AZ.space = (function () {
     });
   }
 
-  /* ---------- header ---------- */
+  /* ---------- header ----------
+     Calm big display: greeting + name, Makkah clock, Hijri/Gregorian date,
+     next prayer with live countdown (Aladhan), all prayer times, weather
+     (Open-Meteo), Ramadan countdown. Left open, the page is a quiet
+     screensaver: the global Ambient Mode (main.js, 90 s idle) takes over
+     with its slideshow + clock, and the adhkar card below rotates on its own. */
   function header() {
     var root = el('div', { style: { marginBottom: '1rem' } }), tick;
     function card(kids) { return el('div.box', { style: { flex: '1', minWidth: '40rem', margin: 0 } }, kids); }
@@ -148,37 +214,144 @@ AZ.space = (function () {
       var row = root.appendChild(el('div', { style: { display: 'flex', gap: '2rem', flexWrap: 'wrap' } }));
       var clock = el('div', { style: { fontSize: '5rem', fontWeight: 900 } }), hj = el('div', { style: { color: '#f2ebdb', fontSize: '2.2rem', fontWeight: 700 } }), gr = el('div.muted', { style: { fontSize: '1.9rem' } });
       row.appendChild(card([el('div.muted', { style: { fontSize: '1.8rem' }, text: 'بتوقيت مكة المكرمة' }), clock, hj, gr]));
-      var pName = el('div', { style: { fontSize: '4rem', fontWeight: 900 } }), pLeft = el('div', { style: { color: '#3c3', fontSize: '3rem', fontWeight: 900 } }), all = el('div', { style: { display: 'flex', gap: '1.6rem', marginTop: '.8rem', fontSize: '1.6rem' } });
-      row.appendChild(card([el('div.muted', { style: { fontSize: '1.8rem' }, text: 'الصلاة القادمة · ' + p.name }), pName, pLeft, all]));
+      var pName = el('div', { style: { fontSize: '4rem', fontWeight: 900 }, text: 'جارِ تحميل المواقيت…' }), pLeft = el('div', { style: { color: '#3c3', fontSize: '3rem', fontWeight: 900 } }), all = el('div', { style: { display: 'flex', gap: '1.6rem', marginTop: '.8rem', fontSize: '1.6rem' } });
+      var pCard = card([el('div.muted', { style: { fontSize: '1.8rem' }, text: 'الصلاة القادمة · ' + p.name }), pName, pLeft, all]);
+      row.appendChild(pCard);
       var wx = el('div', { style: { fontSize: '4rem', fontWeight: 900 }, text: '…' }), wx2 = el('div.muted', { style: { fontSize: '1.8rem' } });
       row.appendChild(card([el('div.muted', { style: { fontSize: '1.8rem' }, text: p.name }), wx, wx2]));
-      weather(p).then(function (w) { wx.textContent = w.icon + ' ' + Math.round(w.temp) + '°'; wx2.textContent = w.label + ' · العظمى ' + Math.round(w.high) + '° · الصغرى ' + Math.round(w.low) + '°'; drawAll(); })
-        .catch(function () { wx.textContent = '—'; });
-      var lastDay = -1;
+      var rc = ramadanCountdown();
+      var rcBig = el('div', { style: { fontSize: '4rem', fontWeight: 900 }, text: rc ? (rc.inRamadan ? '🌙 رمضان مبارك' : ar(rc.days) + ' يوم') : '—' });
+      var rcSub = el('div.muted', { style: { fontSize: '1.9rem' }, text: rc ? (rc.inRamadan ? 'باقي ' + ar(rc.days) + ' يوم على نهاية رمضان' : 'باقي على رمضان') : 'تعذّر حساب التاريخ الهجري على هذا الجهاز' });
+      row.appendChild(card([el('div.muted', { style: { fontSize: '1.8rem' }, text: 'رمضان' }), rcBig, rcSub]));
+      weather(p).then(function (w) { wx.textContent = w.icon + ' ' + Math.round(w.temp) + '°'; wx2.textContent = w.label + ' · العظمى ' + Math.round(w.high) + '° · الصغرى ' + Math.round(w.low) + '°'; })
+        .catch(function () { wx.textContent = 'تعذّر تحميل الطقس'; wx2.textContent = 'تحقق من الاتصال'; });
+      var pt = null, ptErr = false, ptDay = -1;
+      function offOf(ms, tz) { return (tzOffsetMs(tz || 'UTC', ms) / 1000) || 0; }
       function drawAll() {
-        var now = Date.now(), day = prayerDay(dayStartOf(now, place()), place());
+        if (!pt) return;
         clear(all);
-        day.filter(function (x) { return x[0] !== 'الشروق'; }).forEach(function (x) {
-          all.appendChild(el('div', { style: { textAlign: 'center' } }, [el('div.muted', { text: x[0] }), el('div', { style: { fontWeight: 700 }, text: hm(x[1], place().off || 0) })]));
+        pt.day.filter(function (x) { return x[0] !== 'الشروق'; }).forEach(function (x) {
+          all.appendChild(el('div', { style: { textAlign: 'center' } }, [el('div.muted', { text: x[0] }), el('div', { style: { fontWeight: 700 }, text: hm(x[1], offOf(x[1], pt.tz)) })]));
         });
-        lastDay = dayStartOf(now, place());
+        ptDay = Math.floor(Date.now() / 86400000);
+      }
+      function loadPrayer() {
+        ptErr = false;
+        prayerTimes(place(), 0).then(function (r) {
+          if (!document.body.contains(root)) return;
+          pt = r; drawAll(); update();
+        }).catch(function () {
+          if (!document.body.contains(root)) return;
+          ptErr = true;
+          pName.textContent = 'تعذّر تحميل مواقيت الصلاة';
+          pLeft.textContent = 'تحقق من الاتصال';
+          clear(all);
+          all.appendChild(el('div.btn.f', { tabindex: -1, text: '↻ إعادة المحاولة', onclick: function () { pName.textContent = 'جارِ تحميل المواقيت…'; pLeft.textContent = ''; loadPrayer(); } }));
+        });
       }
       function update() {
-        var now = Date.now(), c = clockAt(now, 10800), p2 = place();
+        var now = Date.now(), c = clockAt(now, 10800);
         clock.textContent = ar((c.h % 12 || 12) + ':' + two(c.m) + ':' + two(c.s)) + (c.h < 12 ? ' ص' : ' م');
         hj.textContent = weekday(now) + ' ' + hijri(now);
         gr.textContent = gregorian(now);
-        var n = nextPrayer(now, p2);
-        pName.textContent = n[0] + '  ' + hm(n[1], p2.off || 0);
-        pLeft.textContent = 'باقي ' + countdown((n[1] - now) / 1000);
-        if (dayStartOf(now, p2) !== lastDay) drawAll();
+        if (ptErr) return;
+        if (!pt) return;
+        if (Math.floor(now / 86400000) !== ptDay) { loadPrayer(); return; }
+        var n = nextPrayerFrom(pt, now);
+        if (!n) {
+          /* All of today's prayers have passed: tomorrow's Fajr. */
+          pName.textContent = 'الفجر غداً…';
+          pLeft.textContent = '';
+          prayerTimes(place(), 1).then(function (r) {
+            if (!document.body.contains(root)) return;
+            var f = r.day[0];
+            pName.textContent = 'الفجر  ' + hm(f[1], offOf(f[1], r.tz));
+            pLeft.textContent = 'باقي ' + countdown((f[1] - Date.now()) / 1000);
+          }).catch(function () { });
+          return;
+        }
+        pName.textContent = n.name + '  ' + hm(n.at, offOf(n.at, n.tz));
+        pLeft.textContent = 'باقي ' + countdown((n.at - now) / 1000);
       }
+      loadPrayer();
       update();
       clearInterval(tick);
       tick = setInterval(function () { if (!document.body.contains(root)) { clearInterval(tick); return; } update(); }, 1000);
     }
     build();
     return root;
+  }
+
+  /* ---------- adhkar (from the Sunnah only, each with its source) ---------- */
+  var ADHKAR = [
+    { text: 'سُبْحَانَ اللهِ وَبِحَمْدِهِ', note: 'مئة مرة في اليوم — تُحَطُّ الخطايا وإن كانت مثل زبد البحر', src: 'صحيح مسلم 2691' },
+    { text: 'لَا إِلَهَ إِلَّا اللهُ وَحْدَهُ لَا شَرِيكَ لَهُ، لَهُ الْمُلْكُ وَلَهُ الْحَمْدُ، وَهُوَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ', note: 'مئة مرة في اليوم', src: 'صحيح البخاري 3293' },
+    { text: 'سُبْحَانَ اللهِ وَبِحَمْدِهِ، سُبْحَانَ اللهِ الْعَظِيمِ', note: 'كلمتان خفيفتان على اللسان ثقيلتان في الميزان', src: 'صحيح البخاري 6682' },
+    { text: 'أَسْتَغْفِرُ اللهَ وَأَتُوبُ إِلَيْهِ', note: 'كان ﷺ يستغفر في اليوم أكثر من سبعين مرة', src: 'صحيح البخاري 6307' },
+    { text: 'بِسْمِ اللهِ الَّذِي لَا يَضُرُّ مَعَ اسْمِهِ شَيْءٌ فِي الْأَرْضِ وَلَا فِي السَّمَاءِ وَهُوَ السَّمِيعُ الْعَلِيمُ', note: 'ثلاث مرات صباحاً ومساءً', src: 'سنن أبي داود 5088' },
+    { text: 'رَضِيتُ بِاللهِ رَبًّا، وَبِالْإِسْلَامِ دِينًا، وَبِمُحَمَّدٍ ﷺ نَبِيًّا', note: 'ثلاث مرات صباحاً ومساءً', src: 'سنن أبي داود 5072' },
+    { text: 'سُبْحَانَ اللهِ وَبِحَمْدِهِ عَدَدَ خَلْقِهِ وَرِضَا نَفْسِهِ وَزِنَةَ عَرْشِهِ وَمِدَادَ كَلِمَاتِهِ', note: 'ثلاث مرات صباحاً', src: 'صحيح مسلم 2726' },
+    { text: 'لَا حَوْلَ وَلَا قُوَّةَ إِلَّا بِاللهِ', note: 'كنز من كنوز الجنة', src: 'صحيح البخاري 4205' },
+    { text: 'أَصْبَحْنَا وَأَصْبَحَ الْمُلْكُ لِلَّهِ، وَالْحَمْدُ لِلَّهِ، لَا إِلَهَ إِلَّا اللهُ وَحْدَهُ لَا شَرِيكَ لَهُ', note: 'من أذكار الصباح', src: 'صحيح مسلم 2723' },
+    { text: 'يَا حَيُّ يَا قَيُّومُ بِرَحْمَتِكَ أَسْتَغِيثُ، أَصْلِحْ لِي شَأْنِي كُلَّهُ، وَلَا تَكِلْنِي إِلَى نَفْسِي طَرْفَةَ عَيْنٍ', note: 'من أذكار الصباح والمساء', src: 'سنن الترمذي 3524' }
+  ];
+  /* One dhikr at a time, rotating calmly every 20 s; Enter on it shows the
+     next one. The timer stops itself once the card leaves the page. */
+  function dhikrCard() {
+    var i = Math.floor(Math.random() * ADHKAR.length);
+    var txt = el('div.dhikr-text'), note = el('div.muted', { style: { fontSize: '1.9rem', marginTop: '1rem' } }), src = el('div.dhikr-src');
+    var box = el('div.box', null, [
+      el('div', { style: { fontWeight: 900, fontSize: '2.6rem', marginBottom: '1rem' }, text: '📿 أذكار من السنة' }),
+      el('div.dhikr-body.f', { tabindex: -1, onclick: function () { next(); } }, [txt, note, src]),
+      el('div.muted', { style: { fontSize: '1.7rem', marginTop: '1rem' }, text: 'يتبدل الذكر كل 20 ثانية بهدوء — واضغط عليه لعرض التالي.' })
+    ]);
+    function show() {
+      var a = ADHKAR[i % ADHKAR.length];
+      txt.textContent = a.text;
+      note.textContent = a.note;
+      src.textContent = 'المصدر: ' + a.src;
+    }
+    function next() { i++; show(); }
+    show();
+    var tick = setInterval(function () {
+      if (!document.body.contains(box)) { clearInterval(tick); return; }
+      next();
+    }, 20000);
+    return box;
+  }
+
+  /* ---------- tasbih / hamd / istighfar ----------
+     Four counters (per profile, saved in AZ.store): press OK on a card to
+     count one. A reset button zeroes them all. */
+  function tasbihCard() {
+    var key = AZ.store._pkey ? AZ.store._pkey('tasbih') : 'tasbih';
+    var counts = AZ.store.get(key, {}) || {};
+    var ITEMS = [['s', 'سُبْحَانَ اللهِ'], ['h', 'الْحَمْدُ لِلَّهِ'], ['t', 'اللهُ أَكْبَرُ'], ['i', 'أَسْتَغْفِرُ اللهَ']];
+    function save() { AZ.store.set(key, counts); }
+    var nums = {};
+    var row = el('div', { style: { display: 'flex', gap: '2rem', flexWrap: 'wrap' } });
+    ITEMS.forEach(function (it) {
+      var n = el('div.tasbih-num', { text: ar(counts[it[0]] || 0) });
+      nums[it[0]] = n;
+      row.appendChild(el('div.card.f.tasbih-cell', { tabindex: -1, onclick: function () {
+        counts[it[0]] = (counts[it[0]] || 0) + 1;
+        n.textContent = ar(counts[it[0]]);
+        save();
+      } }, [el('div', { style: { fontSize: '3rem', fontWeight: 900 }, text: it[1] }), n]));
+    });
+    var box = el('div.box', null, [
+      el('div', { style: { display: 'flex', alignItems: 'center', gap: '2rem', flexWrap: 'wrap' } }, [
+        el('div.grow', { style: { fontWeight: 900, fontSize: '2.6rem' }, text: '📿 التسبيح والحمد والاستغفار' }),
+        el('div.btn.f', { tabindex: -1, text: 'تصفير العدّاد', onclick: function () {
+          counts = { s: 0, h: 0, t: 0, i: 0 };
+          save();
+          Object.keys(nums).forEach(function (k) { nums[k].textContent = ar(0); });
+        } })
+      ]),
+      el('div.muted', { style: { fontSize: '1.9rem', margin: '1rem 0 1.6rem' }, text: 'اضغط OK على أي بطاقة لزيادة العدّاد — يُحفظ لكل ملف.' }),
+      row
+    ]);
+    return box;
   }
 
   /* Live countdown to the Fantasy Premier League deadline. */
@@ -199,5 +372,7 @@ AZ.space = (function () {
     return box;
   }
 
-  return { header: header, deadline: deadline };
+  return { header: header, deadline: deadline, editor: editor, place: place, setPlace: setPlace,
+    name: name, setName: setName, search: search, weather: weather, prayerTimes: prayerTimes,
+    ramadanCountdown: ramadanCountdown, adhkar: ADHKAR, dhikrCard: dhikrCard, tasbihCard: tasbihCard };
 })();

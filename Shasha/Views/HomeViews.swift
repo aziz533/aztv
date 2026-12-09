@@ -118,6 +118,12 @@ struct CachedTitle: Codable {
     var backdrop: String?
     var rating: Double?
     var note: String?
+    /// When the next episode first airs — the calendar groups by this
+    /// date. 2026-12-09: without it, a cold launch showed the calendar
+    /// from the cache with every episode under "قريباً" and no date
+    /// written at all (the fresh network load fixed it only afterwards).
+    /// Old snapshots decode with nil (defaulted property).
+    var airDate: Date? = nil
 
     init(_ noted: NotedTitle) {
         let t = noted.title
@@ -129,13 +135,14 @@ struct CachedTitle: Codable {
         backdrop = t.backdropPath
         rating = t.rating
         note = noted.note
+        airDate = noted.airDate
     }
 
     var noted: NotedTitle {
         let t = TMDBTitle(id: tmdb, kind: VODKind(rawValue: kind) ?? .movie, title: title,
                           originalTitle: title, englishTitle: title, year: year,
                           posterPath: poster, backdropPath: backdrop, rating: rating, overview: nil)
-        return NotedTitle(title: t, note: note)
+        return NotedTitle(title: t, note: note, airDate: airDate)
     }
 }
 
@@ -702,9 +709,10 @@ struct UpcomingCalendarView: View {
         }
     }
 
-    /// The calendar's date: weekday, big day number, month, a quiet
-    /// "اليوم" / "غداً" pill when it applies, and how many episodes
-    /// air that day. Undated items get "قريباً" with no date at all.
+    /// The calendar's date: weekday, big day number, the full date
+    /// written out (day + month + year), a quiet "اليوم" / "غداً" pill
+    /// when it applies, and how many episodes air that day. Undated
+    /// items get "قريباً" with no date at all.
     private func dateBlock(for group: DayGroup) -> some View {
         VStack(alignment: .leading, spacing: px(4)) {
             if let day = group.day {
@@ -714,9 +722,12 @@ struct UpcomingCalendarView: View {
                 Text(day.formatted(.dateTime.day().locale(Self.arabic)))
                     .font(Theme.display(64))
                     .foregroundStyle(Theme.cream)
-                Text(day.formatted(.dateTime.month(.wide).locale(Self.arabic)))
-                    .font(.system(size: px(20)))
-                    .foregroundStyle(.secondary)
+                // 2026-12-09: the full date written out in one line
+                // (day + month + year) — the month name alone read as
+                // "no date written", so the date is now explicit.
+                Text(day.formatted(.dateTime.day().month(.wide).year().locale(Self.arabic)))
+                    .font(.system(size: px(20), weight: .semibold))
+                    .foregroundStyle(Theme.cream)
                 if Calendar.current.isDateInToday(day) {
                     Text("اليوم")
                         .font(.system(size: px(18), weight: .bold))
