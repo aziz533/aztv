@@ -617,88 +617,140 @@ struct NotedTitle: Identifiable {
     var id: String { title.key }
 }
 
-// MARK: - Upcoming calendar (Phase 2, from Stremio's Calendar)
+// MARK: - Upcoming calendar (Phase 2, from Stremio's Calendar;
+// 2026-12-08: reshaped into the small tidy calendar Abdulaziz asked
+// for, after Strand's "Upcoming" row / Library calendar: exact days
+// with their dates, the episodes airing in each day, nothing else.
+// Same data (Trakt `first_aired`, real only — no invented entries)
+// and the same wide episode cards with the same tap behaviour; only
+// the grouping changed (exact days instead of today/tomorrow/week
+// buckets) and the date moved out of the card's red badge into a
+// quiet date block, so the section reads as one calm calendar
+// instead of four stacked shelves. "Beautiful, luxurious, smooth
+// and calm" over density: one paper panel, hairline day separators,
+// no extra chrome.
 
-/// "Coming soon for your shows" as a simple calendar, using only the Trakt
-/// data the home screen already loads — no new data source. Episodes are
-/// grouped by air day: today, tomorrow, this week, later this month, and
-/// (for the rare entry with no air date) "soon". Each group keeps the same
-/// wide episode cards the old shelf used, so nothing about how an episode
-/// opens changes.
+/// "Coming soon for your shows" as a small calendar: one day per
+/// section, each with its real date (weekday, day number, month) and
+/// the episodes airing that day. Episodes that already aired fold
+/// into today (still the nearest day), and the rare entry with no air
+/// date goes last under "قريباً".
 struct UpcomingCalendarView: View {
     let title: String
     let items: [NotedTitle]
 
     private struct DayGroup: Identifiable {
         let id: String
-        let heading: String
+        /// nil = no air date ("قريباً").
+        let day: Date?
         let items: [NotedTitle]
     }
+
+    private static let arabic = Locale(identifier: "ar")
 
     private var groups: [DayGroup] {
         let calendar = Calendar.current
         let today = calendar.startOfDay(for: Date())
-        var buckets: [String: [NotedTitle]] = [:]
-        var order: [String] = []
-        func put(_ item: NotedTitle, in key: String) {
-            if buckets[key] == nil { buckets[key] = []; order.append(key) }
-            buckets[key]?.append(item)
-        }
+        var buckets: [Date: [NotedTitle]] = [:]
+        var soon: [NotedTitle] = []
         for item in items {
-            guard let air = item.airDate else { put(item, in: "soon"); continue }
-            let day = calendar.startOfDay(for: air)
-            let diff = calendar.dateComponents([.day], from: today, to: day).day ?? 0
-            switch diff {
-            case ...(-1): put(item, in: "today")       // aired already, still the nearest
-            case 0: put(item, in: "today")
-            case 1: put(item, in: "tomorrow")
-            case 2...7: put(item, in: "week")
-            default: put(item, in: "later")
-            }
+            guard let air = item.airDate else { soon.append(item); continue }
+            // Aired already (earlier today / a late-night airing): still
+            // the nearest day, shown under today.
+            let day = max(calendar.startOfDay(for: air), today)
+            buckets[day, default: []].append(item)
         }
-        // Fixed bucket order, not the order episodes happened to arrive in.
-        let wanted = ["today", "tomorrow", "week", "later", "soon"]
-        return wanted.compactMap { key in
-            guard let list = buckets[key], !list.isEmpty else { return nil }
-            return DayGroup(id: key, heading: heading(for: key, first: list[0]), items: list)
+        var out = buckets.keys.sorted().map { day in
+            DayGroup(id: day.formatted(.iso8601.year().month().day()),
+                     day: day,
+                     items: buckets[day]!.sorted { ($0.airDate ?? .distantFuture) < ($1.airDate ?? .distantFuture) })
         }
-    }
-
-    /// "اليوم — الأحد 7 ديسمبر": the bucket name plus the actual air date of
-    /// its first episode, so the user sees a real date, not just a label.
-    private func heading(for key: String, first: NotedTitle) -> String {
-        let dateText = first.airDate?
-            .formatted(.dateTime.weekday(.wide).day().month(.abbreviated).locale(Locale(identifier: "ar"))) ?? ""
-        switch key {
-        case "today": return dateText.isEmpty ? "اليوم" : "اليوم — \(dateText)"
-        case "tomorrow": return dateText.isEmpty ? "غداً" : "غداً — \(dateText)"
-        case "week": return "هذا الأسبوع"
-        case "later": return "بعد هذا الأسبوع"
-        default: return "قريباً"
-        }
+        if !soon.isEmpty { out.append(DayGroup(id: "soon", day: nil, items: soon)) }
+        return out
     }
 
     var body: some View {
         if !items.isEmpty {
-            VStack(alignment: .leading, spacing: px(26)) {
+            VStack(alignment: .leading, spacing: px(20)) {
                 SectionTitle(text: title)
-                ForEach(groups) { group in
-                    VStack(alignment: .leading, spacing: px(8)) {
-                        Text(group.heading)
-                            .font(.system(size: px(26), weight: .bold))
-                            .foregroundStyle(Theme.cream)
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            LazyHStack(alignment: .top, spacing: px(40)) {
-                                ForEach(group.items.map { HeroCardItem($0, isUpcoming: true) }) { item in
-                                    WideEpisodeCard(item: item)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(groups) { group in
+                        HStack(alignment: .top, spacing: px(28)) {
+                            dateBlock(for: group)
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                LazyHStack(alignment: .top, spacing: px(40)) {
+                                    ForEach(group.items.map { HeroCardItem($0, isUpcoming: true) }) { item in
+                                        // The date lives in the date block
+                                        // now, so the card drops its red
+                                        // date badge instead of repeating it.
+                                        WideEpisodeCard(item: item, hideBadge: true)
+                                    }
                                 }
+                                .padding(.vertical, px(20))
                             }
-                            .padding(.vertical, px(30))
+                            .scrollClipDisabled()
                         }
-                        .scrollClipDisabled()
+                        .padding(.vertical, px(16))
+                        if group.id != groups.last?.id {
+                            Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
+                        }
                     }
                 }
+                .padding(.horizontal, px(28))
+                .background(Theme.paper, in: RoundedRectangle(cornerRadius: px(18)))
             }
+        }
+    }
+
+    /// The calendar's date: weekday, big day number, month, a quiet
+    /// "اليوم" / "غداً" pill when it applies, and how many episodes
+    /// air that day. Undated items get "قريباً" with no date at all.
+    private func dateBlock(for group: DayGroup) -> some View {
+        VStack(alignment: .leading, spacing: px(4)) {
+            if let day = group.day {
+                Text(day.formatted(.dateTime.weekday(.wide).locale(Self.arabic)))
+                    .font(.system(size: px(24), weight: .bold))
+                    .foregroundStyle(Theme.cream)
+                Text(day.formatted(.dateTime.day().locale(Self.arabic)))
+                    .font(Theme.display(64))
+                    .foregroundStyle(Theme.cream)
+                Text(day.formatted(.dateTime.month(.wide).locale(Self.arabic)))
+                    .font(.system(size: px(20)))
+                    .foregroundStyle(.secondary)
+                if Calendar.current.isDateInToday(day) {
+                    Text("اليوم")
+                        .font(.system(size: px(18), weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, px(12)).padding(.vertical, px(4))
+                        .background(Theme.red, in: Capsule())
+                } else if Calendar.current.isDateInTomorrow(day) {
+                    Text("غداً")
+                        .font(.system(size: px(18), weight: .bold))
+                        .foregroundStyle(Theme.cream)
+                        .padding(.horizontal, px(12)).padding(.vertical, px(4))
+                        .background(Color.white.opacity(0.10), in: Capsule())
+                }
+            } else {
+                Text("قريباً")
+                    .font(Theme.display(40))
+                    .foregroundStyle(Theme.cream)
+                Text("بلا تاريخ عرض")
+                    .font(.system(size: px(20)))
+                    .foregroundStyle(.secondary)
+            }
+            Text(countText(group.items.count))
+                .font(.system(size: px(18)))
+                .foregroundStyle(.secondary)
+        }
+        .frame(width: px(200), alignment: .leading)
+        .padding(.top, px(20))
+    }
+
+    private func countText(_ n: Int) -> String {
+        switch n {
+        case 1: return "حلقة واحدة"
+        case 2: return "حلقتان"
+        default: return "\(n) حلقات"
         }
     }
 }

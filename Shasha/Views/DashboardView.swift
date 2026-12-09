@@ -11,16 +11,26 @@ import SwiftUI
 /// - Now on: live channels with the current programme from the real
 ///   EPG (`EPGSource`: Xtream short EPG or the playlist's XMLTV file).
 ///   A channel with no guide data shows with no programme name — never
-///   a made-up one, and never a fake "live" badge.
-/// - Today's matches: from the same sports data as My Space (ESPN,
-///   Premier League + Roshn), today only, with time and both teams.
+///   a made-up one, and never a fake "live" badge. Restored 2026-12-09
+///   at the viewer's request (removed in the 2026-12-08 restructure).
+/// - Watch history: the last IPTV channels you actually played
+///   (`RecentChannels`, newest first) and your Trakt history
+///   (films/series you watched). Both are real data only, with
+///   explicit empty states — never a made-up entry.
+/// - Trakt favourites: your favourite titles from Trakt, plus your
+///   favourite channels (per profile).
 /// - Coming soon: next episodes from Trakt `first_aired` (the same
 ///   calendar data as the home screen), grouped today / tomorrow /
 ///   this week by the existing `UpcomingCalendarView`.
-/// - My favourites: your favourite channels (per profile) and your
-///   Trakt favourite titles.
 /// - No accounts yet: a clear "add your subscription" card that opens
 ///   Settings (the `azOpenSettings` notification `RootView` handles).
+///
+/// 2026-12-08 restructure: the Dashboard is for films and series.
+/// Sports moved out — today's matches now live only in My Space
+/// ("مساحتي"). The "يُعرض الآن" live strip was removed in that
+/// restructure and restored 2026-12-09 at the viewer's request;
+/// live channels also still appear here as watch history and
+/// favourites.
 ///
 /// Placement: a new tab in the tab bar (tag 5, after the Library), not
 /// a section inside Home — the Home rows stay as they are, and the
@@ -50,16 +60,20 @@ private struct DashboardView: View {
 
     @State private var recents: [WatchProgress.Recent] = []
     @State private var posters: [String: TMDBTitle] = [:]
+    @State private var traktHistory: [NotedTitle] = []
+    @State private var upcoming: [NotedTitle] = []
+    @State private var traktFavs: [NotedTitle] = []
+    /// Live strip (restored 2026-12-09): favourites first, else the
+    /// first channels; each entry's real EPG programme, if any.
     @State private var liveChannels: [Channel] = []
     @State private var liveSources: [String: EPGSource] = [:]
     @State private var liveEntries: [String: (now: EPGProgram?, next: EPGProgram?)] = [:]
-    @State private var todayMatches: [Match] = []
-    @State private var upcoming: [NotedTitle] = []
-    @State private var traktFavs: [NotedTitle] = []
     @State private var loading = true
     @State private var toast: String?
     /// Phase 6 scroll fix: keyboard arrows / wheel position (Mac) and PageUp/Down.
     @State private var scrollPoint = CGPoint.zero
+    /// Refreshes when a channel play is recorded (`RecentChannels.didChange`).
+    @State private var recentTick = 0
 
     private var trakt: TraktService { TraktService.shared }
 
@@ -68,6 +82,13 @@ private struct DashboardView: View {
 
     private var favouriteChannels: [Channel] {
         iptv.allChannels.filter { iptv.isFavorite($0) }
+    }
+
+    /// Last channels actually played, resolved against the loaded
+    /// playlists (a channel that left the playlists is skipped).
+    private var recentChannels: [Channel] {
+        _ = recentTick
+        return RecentChannels.orderedIDs.compactMap { id in iptv.allChannels.first { $0.id == id } }
     }
 
     private var todayText: String {
@@ -85,14 +106,14 @@ private struct DashboardView: View {
                 if !hasAccounts { addSubscriptionCard }
                 continueSection
                 liveSection
-                matchesSection
+                historySection
                 upcomingSection
                 favouritesSection
             }
             .padding(.vertical, px(24))
         }
         .verticalScrollInput(point: $scrollPoint)
-        .overlay { if loading && recents.isEmpty && liveChannels.isEmpty && todayMatches.isEmpty { ProgressView() } }
+        .overlay { if loading && recents.isEmpty && liveChannels.isEmpty { ProgressView() } }
         .overlay(alignment: .top) {
             if let toast {
                 Text(toast).font(.system(size: px(24), weight: .semibold))
@@ -102,12 +123,8 @@ private struct DashboardView: View {
             }
         }
         .task { await load() }
-        .task {
-            // Live scores: refresh every minute while this page is open.
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(60))
-                await refreshMatches()
-            }
+        .onReceive(NotificationCenter.default.publisher(for: RecentChannels.didChange)) { _ in
+            recentTick += 1
         }
         .onReceive(NotificationCenter.default.publisher(for: ProfileData.didChange)) { _ in
             Task { await load() }
@@ -187,7 +204,7 @@ private struct DashboardView: View {
         }
     }
 
-    // MARK: - Now on
+    // MARK: - Now on (restored 2026-12-09 at the viewer's request)
 
     private var liveSection: some View {
         VStack(alignment: .leading, spacing: px(8)) {
@@ -228,49 +245,53 @@ private struct DashboardView: View {
         return nil
     }
 
-    // MARK: - Today's matches
+    // MARK: - Watch history (2026-12-08: moved here from My Space)
 
-    private var matchesSection: some View {
+    /// Channels you actually played (IPTV) and titles Trakt recorded
+    /// you watching (films/series). Real data only — a channel that
+    /// left your playlists disappears from the row, and a missing
+    /// Trakt link shows an explicit "link your account" state instead
+    /// of an empty shelf.
+    private var historySection: some View {
         VStack(alignment: .leading, spacing: px(8)) {
-            SectionTitle(text: "مباريات اليوم", size: 36)
-            if todayMatches.isEmpty {
-                Text("لا توجد مباريات اليوم (البريميرليغ ودوري روشن).")
+            SectionTitle(text: "سجل المشاهدة", size: 36)
+            if recentChannels.isEmpty {
+                Text("لا توجد قنوات مشاهَدة بعد — شغّل أي قناة وستظهر هنا.")
                     .foregroundStyle(.secondary)
             } else {
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(spacing: px(34)) {
-                        ForEach(todayMatches) { m in MatchCard(match: m) { play($0) } }
+                    LazyHStack(alignment: .top, spacing: px(40)) {
+                        ForEach(recentChannels) { ChannelCard(channel: $0) }
                     }
-                    .padding(.vertical, px(30))
+                    .padding(.vertical, px(24))
                 }
                 .scrollClipDisabled()
             }
+            if trakt.isLinked {
+                if traktHistory.isEmpty {
+                    Text("لا يوجد سجل مشاهدة في Trakt بعد — شاهد فيلماً أو حلقة وسيظهر هنا.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    Shelf("من Trakt") { ForEach(traktHistory) { TMDBCard(title: $0.title, note: $0.note) } }
+                }
+            } else {
+                HStack(spacing: px(20)) {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.system(size: px(44)))
+                        .foregroundStyle(.secondary)
+                    Text("اربط حساب Trakt من الإعدادات ليظهر سجل مشاهدة أفلامك ومسلسلاتك هنا.")
+                        .font(.system(size: px(22)))
+                    Spacer()
+                    Button("فتح الإعدادات") {
+                        NotificationCenter.default.post(name: .azOpenSettings, object: nil)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                .padding(px(24))
+                .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: px(18)))
+            }
         }
         .rowFocusSection()
-    }
-
-    private func refreshMatches() async {
-        async let pl = SportsService.shared.matches(.premier)
-        async let spl = SportsService.shared.matches(.saudi)
-        let fresh = (await pl + spl).filter { Calendar.current.isDateInToday($0.date) }
-            .sorted { $0.date < $1.date }
-        if !fresh.isEmpty { todayMatches = fresh }
-    }
-
-    /// Opens the match's channel from your IPTV playlists (loads them first if needed).
-    private func play(_ match: Match) {
-        Task { @MainActor in
-            if iptv.allChannels.isEmpty {
-                flash("جارٍ تحميل قنواتك…")
-                for playlist in store.playlists { await iptv.load(playlist) }
-            }
-            if let channel = ChannelFinder.find(match.searchChannels, in: iptv.allChannels) {
-                Player.play(url: channel.url, title: "\(match.home.arabic) × \(match.away.arabic)",
-                            subtitle: channel.name)
-            } else {
-                flash("لم أجد \(match.searchChannels.first ?? "القناة") في قنواتك")
-            }
-        }
     }
 
     // MARK: - Coming soon
@@ -350,10 +371,11 @@ private struct DashboardView: View {
             for await (id, title) in group { if let title { out[id] = title } }
             return out
         }
-        // Live channels for the "now on" and favourites rows, in the
-        // background: each playlist loads once, and the Channels tab
-        // reuses this same store, so this is not a second copy.
+        // Favourite channels and the recent-channels row need the
+        // playlists loaded once; the Channels tab reuses this same
+        // store, so this is not a second copy.
         for playlist in store.playlists { await iptv.load(playlist) }
+        // Live channels for the "now on" row, in the background.
         // Favourite channels first; otherwise the first channels you have.
         let picked = Array((favouriteChannels.isEmpty ? iptv.allChannels : favouriteChannels).prefix(8))
         liveChannels = picked
@@ -369,11 +391,11 @@ private struct DashboardView: View {
             for await (id, pair) in group { out[id] = pair }
             return out
         }
-        await refreshMatches()
         if trakt.isLinked {
             async let soon = JellyfinHomeView.titles(for: (try? await trakt.upcoming(days: 7)) ?? [])
             async let fav = JellyfinHomeView.titles(for: (try? await trakt.favorites()) ?? [])
-            (upcoming, traktFavs) = await (soon, fav)
+            async let hist = JellyfinHomeView.titles(for: (try? await trakt.history()) ?? [])
+            (upcoming, traktFavs, traktHistory) = await (soon, fav, hist)
         }
         loading = false
     }
@@ -426,7 +448,7 @@ private struct DashboardChannelCard: View {
 
     var body: some View {
         Button {
-            Player.play(url: channel.url, title: channel.name, subtitle: channel.group)
+            Player.play(url: channel.url, title: channel.name, subtitle: channel.group, channel: channel)
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {

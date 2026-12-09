@@ -1,4 +1,7 @@
-/* "مساحتي": name, city, weather, prayer times, matches (opens the match channel from your IPTV list), fantasy deadline, league tables, football games, Trakt. */
+/* "مساحتي": رياضية بالكامل (2026-12-08) — المباريات والجداول والدوريات
+   والألعاب فقط. سجل Trakt ومفضلاته وسجل المشاهدة انتقلوا إلى «لوحتي»
+   (dashboard.js)؛ وتبديل الملفات بقي لأنه بنية تحتية (لكل ملف مفضلته
+   و«متابعة المشاهدة» الخاصة به) لا قسم محتوى. */
 function fmtMatchTime(d) {
   var now = new Date(), day = d.toDateString() === now.toDateString() ? 'اليوم'
     : new Date(now.getTime() + 86400000).toDateString() === d.toDateString() ? 'غدًا'
@@ -265,7 +268,8 @@ AZ.screens.myspace = function () {
     var fan = scroll.appendChild(el('div'));
     AZ.sports.fantasy().then(function (f) { fantasyData = f; fan.appendChild(AZ.space.deadline(f)); }).catch(function () { });
 
-    if (AZ.trakt && AZ.trakt.linked()) scroll.appendChild(AZ.trakt.section());
+    /* 2026-12-08: Trakt (سجله ومفضلاته) وسجل المشاهدة انتقلا إلى «لوحتي»
+       — «مساحتي» رياضية بالكامل الآن. */
   }
   return {
     render: function (n) { root = n; build(); timer = setInterval(function () { /* scores refresh */ }, 60000); },

@@ -11,6 +11,29 @@ AZ.isKey = function (code, list) { return list.indexOf(code) >= 0; };
 AZ.nav = (function () {
   var regionMemory = {};
 
+  /* RTL scrollLeft (2026-12-08 — السبب الجذري لتعطل التمرير الأفقي):
+     التطبيق dir=rtl ويعمل في WebView/Chromium، وفيه scrollLeft سالب في RTL:
+     0 عند البداية (أقصى اليمين) وينقص حتى -(scrollWidth-clientWidth) كلما
+     تمرّر المحتوى يساراً. الكود القديم كان يقصّ scrollLeft على مدى LTR
+     [0, maxX] فيعيد أي قيمة سالبة إلى 0، فكان التركيز يتحرك لكن الصف
+     الأفقي لا يتحرك أبداً (يمين يعمل لأنه باتجاه البداية، ويسار لا يحرّك
+     الشاشة). حسابات الإزاحة نفسها صحيحة الاتجاه في الوضع السالب؛ القصّ
+     وحده كان يكسرها. في LTR يبقى المدى [0, maxX] كما كان. */
+  function isRtl(node) {
+    var n = node;
+    while (n) {
+      if (n.style && n.style.direction) return n.style.direction === 'rtl';
+      n = n.parentNode;
+    }
+    return true;   /* التطبيق كله dir=rtl (انظر index.html) */
+  }
+  function clampScrollLeft(p, v) {
+    var maxX = p.scrollWidth - p.clientWidth;
+    if (maxX <= 0) return 0;
+    if (isRtl(p)) return Math.max(-maxX, Math.min(0, v));
+    return Math.max(0, Math.min(maxX, v));
+  }
+
   function visible(node) {
     if (!node || node.offsetParent === null && getComputedStyle(node).position !== 'fixed') return false;
     var r = node.getBoundingClientRect();
@@ -51,9 +74,10 @@ AZ.nav = (function () {
             var padX = Math.min(pr.width * 0.12, 160);
             if (r.left < pr.left + padX) p.scrollLeft -= (pr.left + padX - r.left);
             else if (r.right > pr.right - padX) p.scrollLeft += (r.right - (pr.right - padX));
-            if (p.scrollLeft < 0) p.scrollLeft = 0;
-            var maxX = p.scrollWidth - p.clientWidth;
-            if (p.scrollLeft > maxX) p.scrollLeft = maxX < 0 ? 0 : maxX;
+            /* القصّ واعٍ للاتجاه: في RTL المدى [-maxX, 0] لا [0, maxX]
+               (انظر clampScrollLeft أعلاه) — القصّ القديم هنا كان يعيد
+               التمرير إلى 0 في كل مرة. */
+            p.scrollLeft = clampScrollLeft(p, p.scrollLeft);
           }
         }
       }
@@ -85,32 +109,49 @@ AZ.nav = (function () {
     var ax = a.left + a.width / 2, ay = a.top + a.height / 2;
     // 1) keep candidates that lie in the direction; 2) take the nearest "row" (smallest gap);
     // 3) inside that row pick the one closest on the other axis.
-    var cands = [];
     var horiz = dir === 'left' || dir === 'right';
-    list.forEach(function (n) {
-      if (n === cur) return;
+    /* Directional metrics for a node: null when it is not in the pressed
+       direction. p = gap on the pressed axis (the "row"), s = distance on
+       the other axis. Sideways moves penalise non-overlapping rows so a
+       sideways press stays on the same row when one exists. */
+    function metrics(n) {
       var b = n.getBoundingClientRect();
       var bx = b.left + b.width / 2, by = b.top + b.height / 2;
       var primary, secondary, overlap;
       if (horiz) {
-        if ((dir === 'right' ? bx - ax : ax - bx) <= 1) return;
+        if ((dir === 'right' ? bx - ax : ax - bx) <= 1) return null;
         primary = Math.max(0, dir === 'right' ? b.left - a.right : a.left - b.right);
         overlap = b.top < a.bottom - 2 && b.bottom > a.top + 2;
         secondary = overlap ? 0 : Math.min(Math.abs(b.top - a.bottom), Math.abs(a.top - b.bottom));
         // sideways moves stay on the same row when one exists
-        primary += overlap ? 0 : 100000;
+        if (!overlap) primary += 100000;
       } else {
-        if ((dir === 'down' ? by - ay : ay - by) <= 1) return;
+        if ((dir === 'down' ? by - ay : ay - by) <= 1) return null;
         primary = Math.max(0, dir === 'down' ? b.top - a.bottom : a.top - b.bottom);
         overlap = b.left < a.right - 2 && b.right > a.left + 2;
         secondary = Math.abs(bx - ax);
       }
-      cands.push({ n: n, p: primary, s: secondary });
+      return { p: primary, s: secondary };
+    }
+    var cands = [];
+    list.forEach(function (n) {
+      if (n === cur) return;
+      var m = metrics(n);
+      if (m) cands.push({ n: n, p: m.p, s: m.s });
     });
     if (!cands.length) return null;
     var minP = Infinity;
     cands.forEach(function (c) { if (c.p < minP) minP = c.p; });
-    var tol = horiz ? 40 : Math.max(24, a.height * 0.5);
+    /* Vertical band tolerance (2026-12-08): 0.6 × the focused tile's height
+       (was 0.5). The recent-channels row sits 86 px above the channel grid
+       (group title + row/grid padding), so with 0.5 (80 px for a 160 px
+       tile) Up from the first grid row could never reach it — the side
+       tool rows, which overlap the tile's band at p=0, always won. At 0.6
+       (96 px) the overlapping recent tile (p=86, score far lower) is back
+       in the band and wins on score. The score itself is unchanged, so the
+       nearest row still wins everywhere else; the nav-smoke suite
+       (down-walks-groups, region-memory guard) re-verifies this. */
+    var tol = horiz ? 40 : Math.max(24, a.height * 0.6);
     var winner = null, score = Infinity;
     cands.forEach(function (c) {
       if (c.p > minP + tol) return;
@@ -121,7 +162,18 @@ AZ.nav = (function () {
       var from = regionOf(cur), to = regionOf(winner);
       if (to && to !== from) {
         var mem = regionMemory[to.dataset.region];
-        if (mem && mem !== winner && document.body.contains(mem) && visible(mem) && to.contains(mem)) winner = mem;
+        if (mem && mem !== winner && document.body.contains(mem) && visible(mem) && to.contains(mem)) {
+          /* Cross-region memory used to replace the spatial winner unchecked:
+             a remembered pill/tile far below the current position could win
+             on an UP/LEFT/RIGHT press — the "strange jump down" (the memory
+             is seeded with the start group on every channels-screen build,
+             so even a fresh user hit it). Only use it when it is itself in
+             the pressed direction, in the nearest row band, and no worse
+             than the winner by more than the band tolerance, so it stays a
+             plausible neighbour. */
+          var mm = metrics(mem);
+          if (mm && mm.p <= minP + tol && (mm.s + mm.p * 0.5) <= score + tol) winner = mem;
+        }
       }
     }
     return winner;
@@ -147,8 +199,11 @@ AZ.nav = (function () {
       var step = Math.round((dir === 'down' || dir === 'up' ? sc.clientHeight : sc.clientWidth) * 0.7);
       if (dir === 'down') sc.scrollTop = Math.min(sc.scrollHeight - sc.clientHeight, sc.scrollTop + step);
       else if (dir === 'up') sc.scrollTop = Math.max(0, sc.scrollTop - step);
-      else if (dir === 'right') sc.scrollLeft = Math.min(sc.scrollWidth - sc.clientWidth, sc.scrollLeft + step);
-      else sc.scrollLeft = Math.max(0, sc.scrollLeft - step);
+      /* إشارة الخطوة صحيحة في الاتجاهين (يمين نحو البداية، يسار بعيداً
+         عنها) في LTR وفي RTL السالب؛ القصّ وحده كان LTR فقط — الآن واعٍ
+         للاتجاه عبر clampScrollLeft. */
+      else if (dir === 'right') sc.scrollLeft = clampScrollLeft(sc, sc.scrollLeft + step);
+      else sc.scrollLeft = clampScrollLeft(sc, sc.scrollLeft - step);
       var sr = sc.getBoundingClientRect();
       var list = focusables(sc).filter(function (el) {
         var r = el.getBoundingClientRect();

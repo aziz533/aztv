@@ -41,7 +41,17 @@ private struct PlaylistView: View {
     /// Phase 6 scroll fix: keyboard arrows / wheel position (Mac) and PageUp/Down.
     @State private var scrollPoint = CGPoint.zero
 
-    private let columns = [GridItem(.adaptive(minimum: px(380), maximum: px(380)), spacing: px(40))]
+    private let columns = [GridItem(.adaptive(minimum: px(300), maximum: px(300)), spacing: px(40))]
+
+    /// Last channels actually played, resolved against the loaded
+    /// playlists (a channel that left the playlists is skipped).
+    /// Refreshes when a play is recorded (`RecentChannels.didChange`).
+    @State private var recentTick = 0
+    private var recentChannels: [Channel] {
+        _ = recentTick
+        let ids = RecentChannels.orderedIDs
+        return ids.compactMap { id in iptv.allChannels.first { $0.id == id } }
+    }
 
     var body: some View {
         ScrollView {
@@ -77,13 +87,17 @@ private struct PlaylistView: View {
                     Text("اضغط مطولًا على أي قناة لتشغيل صورتها مع صوت قناة أخرى")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    recentsSection
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 40) {
-                        GroupTile(title: "كل القنوات", count: channels.count, palette: .red,
+                        GroupTile(title: "كل القنوات", count: channels.count, logo: nil,
                                   route: GroupRoute(playlistId: playlist.id, group: nil))
                         ForEach(iptv.groups[playlist.id] ?? [], id: \.self) { group in
                             GroupTile(title: group,
                                       count: iptv.byGroup[playlist.id]?[group]?.count,
-                                      palette: Palette.for(group),
+                                      // The group's emblem: its first
+                                      // channel's logo (a group has no
+                                      // logo of its own).
+                                      logo: iptv.byGroup[playlist.id]?[group]?.first?.logo,
                                       route: GroupRoute(playlistId: playlist.id, group: group))
                         }
                     }
@@ -96,40 +110,66 @@ private struct PlaylistView: View {
         }
         .verticalScrollInput(point: $scrollPoint)
         .task { await iptv.load(playlist) }
+        .onReceive(NotificationCenter.default.publisher(for: RecentChannels.didChange)) { _ in
+            recentTick += 1
+        }
+    }
+
+    /// 2026-12-08: "آخر القنوات اللي شفتها" — real plays only, from
+    /// `RecentChannels` (recorded by `Player.play` when a channel
+    /// plays). Explicit empty state when nothing has played yet.
+    private var recentsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            SectionTitle(text: "آخر القنوات اللي شفتها", size: 36)
+            if recentChannels.isEmpty {
+                Text("لا توجد قنوات مشاهَدة بعد — شغّل أي قناة وستظهر هنا.")
+                    .foregroundStyle(.secondary)
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: px(40)) {
+                        ForEach(recentChannels) { ChannelCard(channel: $0) }
+                    }
+                    .padding(.vertical, px(24))
+                }
+                .scrollClipDisabled()
+            }
+        }
+        .rowFocusSection()
     }
 }
 
+/// A channel group as a big rounded card, the same size and shape as
+/// a channel card in Search results (`ChannelCard`: 300×170 emblem
+/// with the name underneath) — 2026-12-08, replacing the old
+/// 380×170 coloured text tile. The emblem is the group's first
+/// channel's logo; a group has no logo of its own.
 private struct GroupTile: View {
     let title: String
     let count: Int?
-    let palette: Palette
+    let logo: URL?
     let route: GroupRoute
 
     var body: some View {
         NavigationLink(value: route) {
-            ZStack(alignment: .bottomLeading) {
-                palette.background
-                Circle()
-                    .fill(palette.band.opacity(0.9))
-                    .frame(width: px(170), height: px(170))
-                    .offset(x: px(250), y: px(-40))
-                GrainOverlay(opacity: 0.16)
-                VStack(alignment: .leading, spacing: 2) {
-                    if let count {
-                        Text("\(count)")
-                            .font(Theme.display(22))
-                            .foregroundStyle(palette.onBackground.opacity(0.8))
-                    }
-                    Text(title)
-                        .font(Theme.display(40))
-                        .foregroundStyle(palette.onBackground)
-                        .lineLimit(2)
-                        .minimumScaleFactor(0.6)
+            VStack(spacing: 14) {
+                ZStack {
+                    Theme.paper
+                    RemoteImage(url: logo, width: px(300), height: px(170), fit: true, placeholder: "tv")
                 }
-                .padding(22)
+                .frame(width: px(300), height: px(170))
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                Text(title)
+                    .font(.caption)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .frame(width: px(300))
+                if let count {
+                    Text("\(count) قناة")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
-            .frame(width: px(380), height: px(170))
-            .compositingGroup()
         }
         .cardButtonStyle()
     }
@@ -228,7 +268,7 @@ struct NowNextCard: View {
 
     var body: some View {
         Button {
-            Player.play(url: channel.url, title: channel.name, subtitle: channel.group)
+            Player.play(url: channel.url, title: channel.name, subtitle: channel.group, channel: channel)
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
@@ -259,7 +299,7 @@ struct NowNextCard: View {
         .contextMenu {
             if let now = entry?.now, let url = source.catchupURL(channel: channel, program: now) {
                 Button {
-                    Player.play(url: url, title: channel.name, subtitle: "من البداية — \(now.title)")
+                    Player.play(url: url, title: channel.name, subtitle: "من البداية — \(now.title)", channel: channel)
                 } label: {
                     Label("من البداية", systemImage: "gobackward")
                 }
@@ -444,13 +484,13 @@ struct EPGProgramRow: View {
             if program.isNow { ProgressBar(value: program.progress) }
             HStack(spacing: 12) {
                 Button {
-                    Player.play(url: channel.url, title: channel.name, subtitle: program.title)
+                    Player.play(url: channel.url, title: channel.name, subtitle: program.title, channel: channel)
                 } label: {
                     Label("تشغيل مباشر", systemImage: "play.fill")
                 }
                 if let url = source.catchupURL(channel: channel, program: program) {
                     Button {
-                        Player.play(url: url, title: channel.name, subtitle: "من البداية — \(program.title)")
+                        Player.play(url: url, title: channel.name, subtitle: "من البداية — \(program.title)", channel: channel)
                     } label: {
                         Label("من البداية", systemImage: "gobackward")
                     }
@@ -483,7 +523,7 @@ struct ChannelCard: View {
     var body: some View {
         VStack(spacing: 14) {
             Button {
-                Player.play(url: channel.url, title: channel.name, subtitle: channel.group)
+                Player.play(url: channel.url, title: channel.name, subtitle: channel.group, channel: channel)
             } label: {
                 ZStack {
                     Theme.paper
@@ -494,7 +534,7 @@ struct ChannelCard: View {
             .cardButtonStyle()
             .contextMenu {
                 Button {
-                    Player.play(url: channel.url, title: channel.name, subtitle: channel.group)
+                    Player.play(url: channel.url, title: channel.name, subtitle: channel.group, channel: channel)
                 } label: {
                     Label("تشغيل", systemImage: "play.fill")
                 }

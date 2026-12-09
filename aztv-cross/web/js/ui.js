@@ -160,7 +160,24 @@ AZ.ui = (function () {
         [logo, el('div.n', { text: ch.name, title: ch.name }), AZ.store.isFav(ch.id) ? el('div.star', { text: '★' }) : null]);
     },
 
-    /* Renders items into gridNode in batches; more are added as focus nears the end. */
+    /* Group card (2026-12-08): a channel group as a big card — the same
+       size and shape as a search-result channel tile (.ch, 24×16rem):
+       round logo area with the group's initials on its palette colour and
+       the name underneath, plus a small channel count. Used by the
+       channels screen's groups grid. */
+    groupCard: function (name, count, onclick, opts) {
+      var pal = AZ.paletteFor(name);
+      var icon = (opts && opts.icon) || AZ.initials(name);
+      return el('div.ch.f.gcard' + ((opts && opts.on) ? '.on' : ''), { tabindex: -1, 'data-id': (opts && opts.id) || '', onclick: onclick },
+        [el('div.logo-ph', { style: { background: pal[0], color: pal[1] }, text: icon }),
+          el('div.n', { text: name, title: name }),
+          el('div.gcount', { text: String(count || 0) })]);
+    },
+
+    /* Renders items into gridNode in batches; more are added as focus nears the end.
+       Returns {ensure(i)}: render up to (and including) item i, so a caller can
+       focus a saved item that sits beyond the first batch (e.g. the last-played
+       channel when the channels screen is rebuilt). */
     grid: function (gridNode, items, make, batch) {
       batch = batch || 60;
       var shown = 0;
@@ -180,6 +197,7 @@ AZ.ui = (function () {
         var i = Number(e.target.getAttribute('data-i'));
         if (i >= shown - 16 && shown < items.length) more();
       });
+      return { ensure: function (i) { while (shown <= i && shown < items.length) more(); } };
     },
 
     row: function (title, nodes) {

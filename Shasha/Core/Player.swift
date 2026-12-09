@@ -63,7 +63,13 @@ enum Player {
                      // title (each is tried at most once), and a forced
                      // engine for a fallback retry. Call sites omit both.
                      attemptedEngines: [PlaybackEngine] = [],
-                     forceEngine: PlaybackEngine? = nil) {
+                     forceEngine: PlaybackEngine? = nil,
+                     // 2026-12-08: the channel being played, when this is a
+                     // channel play — recorded once in "آخر القنوات اللي
+                     // شفتها" (VOD and test plays pass nil, so they never
+                     // land in the channel history).
+                     channel: Channel? = nil) {
+        if let channel { RecentChannels.record(channel) }
         NowPlaying.duration = 0
         configureAudioSession()
         // Phase 5: the chain is Apple → KSPlayer (tvOS) → VLC → Apple
@@ -204,7 +210,7 @@ enum Player {
                 ksHost?.dismiss(animated: true) {
                     Player.play(url: url, title: title, startAt: startAt, subtitles: subtitles,
                                 infoBadges: knownBadges, hints: hints, onTick: onTick, onClose: onClose,
-                                attemptedEngines: attemptedEngines + [.ks], forceEngine: .vlc)
+                                attemptedEngines: attemptedEngines + [.ks], forceEngine: .vlc, channel: channel)
                 }
             }
             presentWhenReady(controller)
@@ -232,7 +238,7 @@ enum Player {
             host?.dismiss(animated: true) {
                 Player.play(url: url, title: title, startAt: startAt, subtitles: subtitles,
                             infoBadges: knownBadges, hints: hints, onTick: onTick, onClose: onClose,
-                            attemptedEngines: attemptedEngines + [.vlc], forceEngine: .apple)
+                            attemptedEngines: attemptedEngines + [.vlc], forceEngine: .apple, channel: channel)
             }
         }
         let screen = VLCPlayerScreen(model: model) { host?.dismiss(animated: true) }
@@ -259,7 +265,7 @@ enum Player {
                 try? await Task.sleep(for: .milliseconds(300))
                 Player.play(url: url, title: title, startAt: startAt, subtitles: subtitles,
                             infoBadges: knownBadges, hints: hints, onTick: onTick, onClose: onClose,
-                            attemptedEngines: attemptedEngines + [.vlc], forceEngine: .apple)
+                            attemptedEngines: attemptedEngines + [.vlc], forceEngine: .apple, channel: channel)
             }
         }
         MacHostWindow.open(title: title) { close in
@@ -458,6 +464,18 @@ final class MacPlayerWindow: NSObject, NSWindowDelegate {
     var statusObservation: NSKeyValueObservation?
     private var didFallback = false
 
+    /// ⓘ corner visibility: AVPlayerView's floating controls expose no
+    /// visibility state, so mouse activity stands in for them — the
+    /// button shows on mouse movement (when the floating controls
+    /// appear) and hides 4 s after the last movement, the same delay
+    /// as the VLC player's auto-hide. It stays while the details panel
+    /// itself is open, so the panel can still be closed.
+    private let info: StreamInfoModel?
+    private var cornerState = StreamInfoControlsState()
+    private var cornerMouseMonitor: Any?
+    private var cornerTimer: Timer?
+    private var lastCornerActivity = Date.distantPast
+
     @discardableResult
     static func open(player: AVPlayer, title: String, badge: String?, observers: [Any],
                      renderer: SubtitleRenderer?, info: StreamInfoModel? = nil,
@@ -483,6 +501,7 @@ final class MacPlayerWindow: NSObject, NSWindowDelegate {
         self.player = player
         self.observers = observers
         self.onClose = onClose
+        self.info = info
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1280, height: 720),
                           styleMask: [.titled, .closable, .resizable, .miniaturizable, .fullSizeContentView],
                           backing: .buffered, defer: false)
@@ -499,10 +518,13 @@ final class MacPlayerWindow: NSObject, NSWindowDelegate {
         window.backgroundColor = .black
         if let info {
             // Container: player fills it, the ⓘ corner sits on top (only as big as its content).
+            // The corner reads `cornerState`: mouse activity shows the ⓘ
+            // button with AVPlayerView's floating controls, 4 s of no
+            // mouse hides it again (same delay as the VLC player).
             let container = NSView()
             view.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(view)
-            let corner = NSHostingView(rootView: StreamInfoCorner(model: info))
+            let corner = NSHostingView(rootView: StreamInfoCorner(model: info, controlsState: cornerState))
             corner.sizingOptions = [.intrinsicContentSize]
             corner.translatesAutoresizingMaskIntoConstraints = false
             container.addSubview(corner)
@@ -515,6 +537,7 @@ final class MacPlayerWindow: NSObject, NSWindowDelegate {
                 corner.trailingAnchor.constraint(equalTo: container.trailingAnchor),
             ])
             window.contentView = container
+            installCornerActivityTracking()
         } else {
             window.contentView = view
         }
@@ -565,7 +588,38 @@ final class MacPlayerWindow: NSObject, NSWindowDelegate {
         }
     }
 
+    /// Mouse movement (or a click) counts as "controls showing", like
+    /// AVPlayerView's floating controls appearing on mouse activity.
+    /// A 1 s timer re-evaluates: visible while the mouse moved in the
+    /// last 4 s, or while the details panel itself is open (so the
+    /// panel can still be closed after the mouse goes idle).
+    private func installCornerActivityTracking() {
+        lastCornerActivity = Date()
+        cornerMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDown, .rightMouseDown]) { [weak self] event in
+            Task { @MainActor [weak self] in self?.noteCornerActivity() }
+            return event
+        }
+        cornerTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.refreshCornerVisibility() }
+        }
+    }
+
+    @MainActor
+    private func noteCornerActivity() {
+        lastCornerActivity = Date()
+        refreshCornerVisibility()
+    }
+
+    @MainActor
+    private func refreshCornerVisibility() {
+        cornerState.visible = Date().timeIntervalSince(lastCornerActivity) < 4 || (info?.visible ?? false)
+    }
+
     func windowWillClose(_ notification: Notification) {
+        if let cornerMouseMonitor { NSEvent.removeMonitor(cornerMouseMonitor) }
+        cornerMouseMonitor = nil
+        cornerTimer?.invalidate()
+        cornerTimer = nil
         let seconds = player.currentTime().seconds
         for observer in observers { player.removeTimeObserver(observer) }
         observers = []

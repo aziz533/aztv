@@ -118,6 +118,15 @@ p { line-height: 1.5; }
    the groups: a touch lighter with a faint background. */
 .cat.act { color: #cfc9bd; background: rgba(255,255,255,.03); }
 .cat:focus { background: var(--cream); color: var(--ink); }
+/* Groups as big cards (2026-12-08): the channels sidebar is wider so the
+   groups form a two-column grid of .ch-sized cards (24×16rem — the same
+   size and shape as the search-result channel tiles), with a round logo
+   area, the name underneath and a small count badge. The active card gets
+   a quiet red ring; focus keeps the usual scale + light background. */
+.cats.groups { width: 56rem; }
+.groups-grid { display: flex; flex-wrap: wrap; gap: 2.4rem; padding: .6rem; }
+.gcard .gcount { position: absolute; top: .8rem; left: 1.2rem; background: rgba(0,0,0,.55); color: var(--cream); font-size: 1.7rem; font-weight: 800; padding: .2rem 1.2rem; border-radius: 99rem; direction: ltr; }
+.gcard.on { box-shadow: inset 0 0 0 .3rem var(--accent); }
 .grid-wrap { flex: 1; min-width: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; scrollbar-width: none; padding: 1rem 1rem 10rem; position: relative; }
 .grid { display: flex; flex-wrap: wrap; gap: 2.4rem; padding: .6rem; }
 .grid-title { font-size: 3rem; font-weight: 800; margin: .6rem .6rem 2rem; }
@@ -329,6 +338,8 @@ input[dir=ltr] { text-align: left; }
    and a thin red progress bar. No fake LIVE badge anywhere. */
 .dash-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 3rem; margin: 1rem 0 1rem; }
 .dash-note { color: var(--muted); font-size: 2.2rem; padding: 1.6rem .6rem 2.4rem; line-height: 1.5; }
+/* «يُعرض الآن» card (restored 2026-12-09): wide quiet card — logo,
+   name, real current programme, time range, thin red progress bar. */
 .dash-now { width: 52rem; flex: none; background: var(--paper); border-radius: 1.6rem; padding: 2rem 2.4rem; display: flex; gap: 2rem; align-items: flex-start; overflow: hidden; transition: transform var(--t-fast); }
 .dash-now:focus { transform: scale(1.03); }
 .dash-now-logo { width: 9rem; height: 9rem; object-fit: contain; flex: none; background: #fff; border-radius: 1rem; padding: .8rem; }
@@ -339,9 +350,19 @@ input[dir=ltr] { text-align: left; }
 .dash-now-time { font-size: 1.9rem; color: var(--muted); margin-top: .6rem; }
 .dash-prog { height: .7rem; background: rgba(255,255,255,.14); border-radius: 99rem; margin-top: 1.2rem; overflow: hidden; }
 .dash-prog i { display: block; height: 100%; background: var(--accent); }
-.dash-coming { width: 30rem; flex: none; border-radius: 1.2rem; overflow: hidden; background: var(--paper); transition: transform var(--t-fast); }
-.dash-coming:focus { transform: scale(1.05); }
-.dash-coming-img { height: 12rem; display: flex; align-items: center; justify-content: center; padding: 1.4rem; text-align: center; font-weight: 900; font-size: 2.4rem; line-height: 1.2; }
-.dash-coming-body { padding: 1.4rem 1.6rem 1.8rem; }
-.dash-coming-ep { font-size: 2.1rem; font-weight: 700; }
-.dash-coming-when { font-size: 1.9rem; color: var(--muted); margin-top: .6rem; }
+/* Coming-soon calendar (2026-12-08, Strand model): one calm horizontal
+   strip of 7 day columns — weekday, big date numeral, month, then the
+   episodes airing that day. Today alone carries the red accent (a thin
+   top bar + red weekday); empty days say so quietly. */
+.dash-cal { width: 30rem; flex: none; background: var(--paper); border-radius: 1.6rem; padding: 2rem 2.2rem 2.4rem; transition: transform var(--t-fast); }
+.dash-cal:focus { transform: scale(1.04); }
+.dash-cal.today { box-shadow: inset 0 .6rem 0 var(--accent); }
+.dash-cal-day { font-size: 2.2rem; font-weight: 800; color: var(--muted); }
+.dash-cal.today .dash-cal-day { color: var(--accent); }
+.dash-cal-date { font-size: 6.4rem; font-weight: 900; line-height: 1.05; }
+.dash-cal-month { font-size: 2rem; color: var(--muted); margin-bottom: 1.4rem; }
+.dash-cal-ep { border-top: 1px solid rgba(255,255,255,.09); padding: 1.2rem 0 .4rem; margin-top: 1rem; }
+.dash-cal-show { font-size: 2.2rem; font-weight: 800; line-height: 1.3; }
+.dash-cal-when { font-size: 1.9rem; color: var(--muted); margin-top: .4rem; line-height: 1.4; }
+.dash-cal-more { font-size: 1.9rem; color: var(--muted); margin-top: 1rem; }
+.dash-cal-none { font-size: 2rem; color: var(--muted); border-top: 1px solid rgba(255,255,255,.09); padding-top: 1.4rem; margin-top: 1rem; }

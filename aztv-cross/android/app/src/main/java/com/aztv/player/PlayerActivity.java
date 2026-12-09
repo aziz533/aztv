@@ -70,7 +70,7 @@ public class PlayerActivity extends Activity {
     private boolean passthroughOn = true, direct = true;
     private final List<String> alternates = new ArrayList<>();
     private int altIndex = 0;
-    private boolean badgeVisible = false;
+    private boolean badgeVisible = false, badgeWanted = false;
 
     /* Arabic subtitle cues sent by the web UI: [[startSec, endSec, text], ...] */
     private static volatile double[] subStart = null, subEnd = null;
@@ -210,6 +210,17 @@ public class PlayerActivity extends Activity {
         player = Players.build(this, 48);
         player.setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT);
         view.setPlayer(player);
+        /* VOD: the ExoPlayer controller (4 s) is the menu bar — the quality
+           badge and the title at the top follow it exactly: they appear when
+           it appears and hide the moment it hides, never staying on screen
+           alone. Live uses the bottom Controls bar instead (see buildBar). */
+        view.setControllerVisibilityListener(new PlayerView.ControllerVisibilityListener() {
+            @Override public void onVisibilityChange(int visibility) {
+                if (live) return;
+                if (visibility == View.VISIBLE) showInfo();
+                else { handler.removeCallbacks(hideInfo); info.setText(""); hideBadgeWithControls(); }
+            }
+        });
         player.addListener(new Player.Listener() {
             @Override public void onPlaybackStateChanged(int s) {
                 spinner.setVisibility(s == Player.STATE_BUFFERING ? View.VISIBLE : View.GONE);
@@ -243,7 +254,7 @@ public class PlayerActivity extends Activity {
 
     private void showMessage(String text) { message.setText(text); message.setVisibility(View.VISIBLE); }
 
-    private final Runnable hideBadge = new Runnable() { @Override public void run() { badge.setVisibility(View.GONE); badgeVisible = false; } };
+    private final Runnable hideBadge = new Runnable() { @Override public void run() { badge.setVisibility(View.GONE); badgeVisible = false; badgeWanted = false; } };
 
     private final Runnable hideInfo = new Runnable() { @Override public void run() { info.setText(""); } };
 
@@ -258,13 +269,24 @@ public class PlayerActivity extends Activity {
         refreshBadge();
         badge.setVisibility(View.VISIBLE);
         badgeVisible = true;
+        badgeWanted = true;
         handler.removeCallbacks(hideBadge);
         handler.postDelayed(hideBadge, 6000);
     }
 
     private void toggleBadge() {
-        if (badgeVisible) { handler.removeCallbacks(hideBadge); badge.setVisibility(View.GONE); badgeVisible = false; }
+        if (badgeVisible) { handler.removeCallbacks(hideBadge); badge.setVisibility(View.GONE); badgeVisible = false; badgeWanted = false; }
         else showBadge();
+    }
+
+    /* The quality badge follows the controls, never outlives them: when the
+       bar / controller hides, the badge hides with it in the same moment
+       (its own 6 s timer still ends it on its own). */
+    private void hideBadgeWithControls() {
+        handler.removeCallbacks(hideBadge);
+        badge.setVisibility(View.GONE);
+        badgeVisible = false;
+        badgeWanted = false;
     }
 
     /**
@@ -335,7 +357,7 @@ public class PlayerActivity extends Activity {
         playBtn = bar.button("⏸  إيقاف", new Runnable() { @Override public void run() { togglePause(); } });
         bar.button("▼  القناة التالية", new Runnable() { @Override public void run() { zap(1); } });
         bar.button("⟳  إعادة تحميل", new Runnable() { @Override public void run() { attempts = 0; load(0); } });
-        bar.onHide(new Runnable() { @Override public void run() { handler.removeCallbacks(clock); } });
+        bar.onHide(new Runnable() { @Override public void run() { handler.removeCallbacks(clock); hideBadgeWithControls(); } });
     }
 
     private void showBar() {
@@ -391,9 +413,11 @@ public class PlayerActivity extends Activity {
     public boolean dispatchKeyEvent(KeyEvent e) {
         int code = e.getKeyCode();
         boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
-        /* Phase 5 — Info button: the quality badge, top-left. */
+        /* Phase 5 — Info button: the quality badge, top-left. INFO first
+           brings the controls up, then toggles the badge, so the badge is
+           never left on screen while the menu bar is gone. */
         if (code == KeyEvent.KEYCODE_INFO) {
-            if (down) toggleBadge();
+            if (down) { if (live) showBar(); else view.showController(); toggleBadge(); }
             return true;
         }
         if (code == KeyEvent.KEYCODE_BACK || code == KeyEvent.KEYCODE_ESCAPE) {

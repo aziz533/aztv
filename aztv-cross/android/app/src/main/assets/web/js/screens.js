@@ -656,16 +656,40 @@ AZ.screens.channels = function () {
     if (id === '__all') return data.channels;
     return data.channels.filter(function (c) { return c.group === id; });
   }
+  /* صف «آخر القنوات اللي شفتها»: آخر 10 قنوات شُغّلت فعلاً (من
+     AZ.store.recentChannels). التشغيل منه يحدّث lastChannel أيضاً لتعود
+     الشاشة لنفس القناة بعد إعادة البناء، مثل بطاقات الشبكة. */
+  function recentRow() {
+    var box = el('div');
+    box.appendChild(el('div.grid-title', { text: 'آخر القنوات اللي شفتها' }));
+    var rec = AZ.store.recentChannels();
+    if (!rec.length) {
+      box.appendChild(el('div.empty', { text: 'لم تشاهد أي قناة بعد — القنوات التي تشغّلها ستظهر هنا.' }));
+      return box;
+    }
+    var row = box.appendChild(el('div.row.sx'));
+    rec.forEach(function (ch, i) {
+      row.appendChild(AZ.ui.channelTile(ch, function () {
+        AZ.store.set('lastChannel', { group: ch.group || (current && current.id) || '__all', id: ch.id });
+        AZ.player.play({ url: ch.url, title: ch.name, sub: ch.group, live: true, list: rec, index: i });
+      }));
+    });
+    return box;
+  }
   function showGrid(cat) {
     current = cat;
     var wrap = clear($('.grid-wrap', root));
     wrap.scrollTop = 0;
-    $all('.cat', root).forEach(function (n) { n.classList.toggle('on', n.getAttribute('data-id') === cat.id); });
+    $all('.gcard', root).forEach(function (n) { n.classList.toggle('on', n.getAttribute('data-id') === cat.id); });
+    /* 2026-12-08 — صف «آخر القنوات اللي شفتها» أعلى الشبكة: بيانات حقيقية
+       فقط من AZ.store.recentChannels (يُسجَّل عند كل تشغيل قناة في
+       player.play)؛ وحالة فارغة صريحة عند غياب السجل — لا بيانات وهمية. */
+    wrap.appendChild(recentRow());
     var list = channelsFor(cat.id);
     wrap.appendChild(el('div.grid-title', { text: cat.name + (favMode ? '  —  اضغط على قناة لإضافتها أو إزالتها من المفضلة' : '') }));
-    if (!list.length) { wrap.appendChild(AZ.ui.empty('لا توجد قنوات هنا.')); return; }
+    if (!list.length) { wrap.appendChild(AZ.ui.empty('لا توجد قنوات هنا.')); return null; }
     var grid = wrap.appendChild(el('div.grid'));
-    AZ.ui.grid(grid, list, function (ch, i) {
+    return AZ.ui.grid(grid, list, function (ch, i) {
       return AZ.ui.channelTile(ch, function () {
         if (mvMode) {
           var at = mvSel.indexOf(ch);
@@ -692,10 +716,13 @@ AZ.screens.channels = function () {
           return;
         }
         /* Last-played marker: the tile keeps a small muted "▶ تُشغَّل" badge
-           (CSS .playing) so it is never confused with the red focus ring. */
+           (CSS .playing) so it is never confused with the red focus ring.
+           Also remember {group, id} so a rebuilt channels screen reopens
+           the same group and focuses the same channel (see build()). */
         lastPlayed = ch.id;
         $all('.ch.playing', root).forEach(function (n) { n.classList.remove('playing'); });
         this.classList.add('playing');
+        AZ.store.set('lastChannel', { group: current.id, id: ch.id });
         AZ.player.play({ url: ch.url, title: ch.name, sub: ch.group, live: true, list: list, index: i });
       }, { playing: lastPlayed === ch.id });
     });
@@ -703,7 +730,7 @@ AZ.screens.channels = function () {
   function build() {
     clear(root);
     var split = root.appendChild(el('div.split'));
-    var cats = split.appendChild(el('div.cats.sy', { 'data-region': 'cats' }));
+    var cats = split.appendChild(el('div.cats.sy.groups', { 'data-region': 'cats' }));
     split.appendChild(el('div.grid-wrap.sy', { 'data-region': 'content' }));
     /* Sidebar sections: tools first, then the groups — the old sidebar mixed
        six action rows and the group list with identical styling, which is
@@ -752,20 +779,52 @@ AZ.screens.channels = function () {
       AZ.player.multi(sel);
     } }));
     cats.appendChild(el('div.cat.f.act', { tabindex: -1, text: '📺 دليل البرامج', onclick: function () { AZ.ui.push(AZ.screens.epg()); } }));
+    /* 2026-12-08 — المجموعات شبكة بطاقات كبيرة بدل الشريط الرفيع: نفس حجم
+       وشكل بطاقات نتائج البحث في قسم «القنوات» (بطاقة .ch من
+       AZ.ui.groupCard: شعار دائري واسم تحته وعدد القنوات). أدوات الشريط
+       تبقى صفوفاً كما هي؛ وشبكة المجموعات فقط هي التي تغيّرت. منطق التنقل
+       لم يُمس: النزول يمشي في المجموعات، ويسار يدخل الشبكة، والتحويم
+       420ms يحمّل شبكة المجموعة تلقائياً. */
     cats.appendChild(el('div.cats-h', { text: 'المجموعات' }));
     var list = catList();
+    var ggrid = cats.appendChild(el('div.groups-grid'));
     list.forEach(function (c) {
-      var n = el('div.cat.f', { tabindex: -1, 'data-id': c.id, onclick: function () { showGrid(c); AZ.nav.first($('.grid-wrap', root)); } },
-        [el('span.cat-n', { text: c.name }), el('span.c', { text: c.count })]);
+      var n = AZ.ui.groupCard(c.name, c.count, function () { showGrid(c); AZ.nav.first($('.grid-wrap', root)); },
+        { id: c.id, icon: c.id === '__fav' ? '★' : (c.id === '__all' ? '▦' : null) });
       n.addEventListener('azfocus', function () { clearTimeout(catTimer); if (!current || current.id !== c.id) catTimer = setTimeout(function () { if (document.activeElement === n) showGrid(c); }, 420); });
-      cats.appendChild(n);
+      ggrid.appendChild(n);
     });
     if (data.errors.length) cats.appendChild(el('div.muted', { style: { fontSize: '1.9rem', padding: '1rem 2rem' }, text: data.errors.join('\n') }));
     var start = current || list[0];
     for (var i = 0; i < list.length; i++) if (current && list[i].id === current.id) start = list[i];
-    showGrid(start);
+    /* Return to the last-played channel: on a fresh build (a new screen
+       instance — tab switch, resume), reopen the group the channel was
+       played from instead of the first group. The saved state survives
+       until another channel is played. A rebuild inside the same instance
+       (current set, e.g. favourites refresh) keeps its group. */
+    var saved = !current && AZ.store.get('lastChannel');
+    if (saved && saved.group) {
+      for (var j = 0; j < list.length; j++) if (list[j].id === saved.group) { start = list[j]; break; }
+    }
+    var gridApi = showGrid(start);
     mvLabel();
-    AZ.nav.remember('cats', $('.cat[data-id="' + String(start.id).replace(/"/g, '\\"') + '"]', root));
+    AZ.nav.remember('cats', $('.gcard[data-id="' + String(start.id).replace(/"/g, '\\"') + '"]', root));
+    /* Focus the saved channel's tile (rendering extra batches first when
+       it sits beyond the first 60). When the channel is gone (subscription
+       changed) fall back to the group's first tile; when the group is gone
+       the start above already fell back to the first group. */
+    if (saved && saved.group === start.id && gridApi) {
+      var savedList = channelsFor(start.id), idx = -1;
+      for (var k = 0; k < savedList.length; k++) if (savedList[k].id === saved.id) { idx = k; break; }
+      if (idx >= 0) {
+        gridApi.ensure(idx);
+        var tile = $('.ch[data-i="' + idx + '"]', root);
+        if (tile) AZ.nav.focus(tile);
+      } else {
+        var firstTile = $('.ch', root);
+        if (firstTile) AZ.nav.focus(firstTile);
+      }
+    }
   }
   return {
     render: function (n) {

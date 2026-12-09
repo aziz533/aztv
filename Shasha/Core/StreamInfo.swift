@@ -317,6 +317,19 @@ enum StreamInfoReader {
 
 // MARK: - Panel
 
+/// Live "are the player controls showing?" state for the AppKit host
+/// (Mac AVPlayer window), which cannot pass a fresh Bool into the
+/// SwiftUI hierarchy on every change the way the SwiftUI players do.
+/// SwiftUI call sites pass `controlsVisible` instead; both feed the
+/// same `buttonVisible` in `StreamInfoCorner`. Main thread only by
+/// convention (all readers/writers are main-thread UI code) — and
+/// deliberately NOT `@MainActor`, because the AppKit window that owns
+/// it is not MainActor-isolated either.
+@Observable
+final class StreamInfoControlsState {
+    var visible = true
+}
+
 @Observable
 @MainActor
 final class StreamInfoModel {
@@ -411,8 +424,19 @@ private struct FlowBadges: View {
 }
 
 /// Corner overlay: an ⓘ button (Mac) and the details panel under it.
+///
+/// The ⓘ button is NOT always visible: it follows the player's own
+/// controls — `controlsVisible` (VLC player, Dual player) or
+/// `controlsState` (Mac AVPlayer window, driven by mouse activity) —
+/// so it fades out with the control bar on the same auto-hide timer
+/// and comes back with it, with the same fade. It stays visible while
+/// the details panel itself is open, so the panel can still be closed.
+/// Callers with no controls state keep the default (always visible,
+/// as before). The panel itself is untouched.
 struct StreamInfoCorner: View {
     let model: StreamInfoModel
+    var controlsVisible: Bool = true
+    var controlsState: StreamInfoControlsState? = nil
     var showsButton: Bool = {
         #if os(macOS)
         true
@@ -420,6 +444,9 @@ struct StreamInfoCorner: View {
         false
         #endif
     }()
+
+    /// Button shows with the controls — or while its own panel is open.
+    private var buttonVisible: Bool { (controlsState?.visible ?? controlsVisible) || model.visible }
 
     var body: some View {
         VStack(alignment: .trailing, spacing: px(12)) {
@@ -432,6 +459,10 @@ struct StreamInfoCorner: View {
                         .shadow(color: .black.opacity(0.6), radius: 4)
                 }
                 .buttonStyle(.plain)
+                .opacity(buttonVisible ? 1 : 0)
+                .allowsHitTesting(buttonVisible)
+                .disabled(!buttonVisible)
+                .animation(.easeOut(duration: Theme.motionStandard), value: buttonVisible)
                 .help("تفاصيل البث (i)")
             }
             if model.visible {

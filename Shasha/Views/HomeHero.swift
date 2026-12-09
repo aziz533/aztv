@@ -478,6 +478,10 @@ struct RatingChip: View {
 struct WideEpisodeCard: View {
     let item: HeroCardItem
     var onRemove: (() -> Void)? = nil
+    /// 2026-12-08: the upcoming calendar shows the air date in its
+    /// date block, so its cards hide the red date badge instead of
+    /// repeating it. Everywhere else the badge stays as it was.
+    var hideBadge = false
     @State private var still: URL?
     @State private var art: ResolvedArt?
 
@@ -501,7 +505,7 @@ struct WideEpisodeCard: View {
                             RemoteImage(url: logo, width: px(220), height: px(70), fit: true, placeholder: "")
                         }
                         Spacer()
-                        if let badge = item.badge {
+                        if !hideBadge, let badge = item.badge {
                             Text(badge)
                                 .font(.system(size: px(17), weight: .bold))
                                 .padding(.horizontal, px(10)).padding(.vertical, px(4))

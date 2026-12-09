@@ -585,12 +585,19 @@ struct DualPlayerView: View {
     }
 
     private func paneLabel(_ role: String, _ name: String, _ icon: String) -> some View {
+        // 2026-12-08: the label used to size itself from its text, so a
+        // long channel name ran past the pane and the "الصورة:" end was
+        // cut off at the pane edge. It now takes at most the pane width
+        // and truncates the name instead of overflowing it.
         Label("\(role): \(name)", systemImage: icon)
             .font(.system(size: px(22), weight: .bold))
             .foregroundStyle(.white)
+            .lineLimit(1)
+            .truncationMode(.tail)
             .padding(.horizontal, px(14)).padding(.vertical, px(8))
             .background(.black.opacity(0.65), in: Capsule())
             .padding(px(12))
+            .frame(maxWidth: .infinity, alignment: .leading)
             .environment(\.layoutDirection, .rightToLeft)
     }
 
@@ -649,7 +656,10 @@ struct DualPlayerView: View {
             }
             #endif
 
-            StreamInfoCorner(model: info)
+            // The ⓘ button follows the sync panel: it fades out with the
+            // panel on the same auto-hide timer (`scheduleHide`) and comes
+            // back with it — never a fixed button on the picture.
+            StreamInfoCorner(model: info, controlsVisible: panelVisible)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 .environment(\.layoutDirection, .leftToRight)
 
@@ -780,30 +790,36 @@ struct DualPlayerView: View {
     }
 
     private var panel: some View {
-        VStack(alignment: .leading, spacing: 24) {
-            HStack(spacing: 40) {
-                Label(controller.videoChannel.name, systemImage: "tv")
-                Label(controller.audioChannel.name, systemImage: "speaker.wave.2.fill")
-                Spacer()
-                // Phase 7: both volumes in view — the picture channel
-                // (0% = muted) and the commentator channel.
-                Label("الصورة \(Int((controller.videoVolume * 100).rounded()))٪",
-                      systemImage: controller.videoVolume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                    .font(.headline)
-                    .foregroundStyle(Color.secondary)
-                    .contentTransition(.numericText())
-                Label("الصوت \(Int((controller.volume * 100).rounded()))٪",
-                      systemImage: controller.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill")
-                    .font(.headline)
-                    .foregroundStyle(controller.volume == 0 ? Color.red : Color.secondary)
-                    .contentTransition(.numericText())
-                Text(controller.offsetText)
-                    .font(.headline)
-                    .foregroundStyle(abs(controller.offset) < 0.05 ? Color.secondary : Color.yellow)
-                    .contentTransition(.numericText())
+        VStack(alignment: .leading, spacing: 16) {
+            // 2026-12-08: the old single-row header (two channel names
+            // + Spacer + three readouts in one HStack) ran out of room
+            // on a Mac window and the names were cut off. Two calm rows
+            // now: the channels on their own row (each truncates), the
+            // volumes and offset as small chips on the second row — the
+            // header can no longer overflow the panel whatever the
+            // channel names are.
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 24) {
+                    Label(controller.videoChannel.name, systemImage: "tv")
+                        .lineLimit(1)
+                    Label(controller.audioChannel.name, systemImage: "speaker.wave.2.fill")
+                        .lineLimit(1)
+                }
+                .font(.callout)
+                HStack(spacing: 10) {
+                    // Phase 7: both volumes in view — the picture channel
+                    // (0% = muted) and the commentator channel.
+                    statusChip("الصورة \(Int((controller.videoVolume * 100).rounded()))٪",
+                               systemImage: controller.videoVolume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                               tint: .secondary)
+                    statusChip("الصوت \(Int((controller.volume * 100).rounded()))٪",
+                               systemImage: controller.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                               tint: controller.volume == 0 ? Theme.red : .secondary)
+                    statusChip(controller.offsetText, systemImage: "arrow.left.and.right",
+                               tint: abs(controller.offset) < 0.05 ? .secondary : Theme.red)
+                }
+                .font(.headline)
             }
-            .font(.callout)
-            .lineLimit(1)
 
             ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 14) {
@@ -872,19 +888,40 @@ struct DualPlayerView: View {
                 control("تركيباتي (\(DualAudioComboStore.shared.combos.count))", "list.bullet") { showCombos = true }
                 control("قناة صوت أخرى", "arrow.triangle.2.circlepath") { choosingAudio = true }
             }
-            .padding(.vertical, 20)
+            .padding(.vertical, 16)
             .padding(.horizontal, 8)
             }
-            .scrollClipDisabled()
+            // 2026-12-08: this used `.scrollClipDisabled()`, which let
+            // the button row paint past the panel's rounded edge — the
+            // buttons visibly "left the box". The row still scrolls
+            // horizontally when it is wider than the panel, but it is
+            // clipped to the panel now.
             .focusSection()
 
             Text(shortcutsHint)
                 .font(.caption)
                 .foregroundStyle(.secondary)
+                .lineLimit(2)
         }
-        .padding(40)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 30))
-        .padding(50)
+        .padding(24)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 24))
+        #if os(macOS)
+        // A Mac window is far narrower than a TV: cap the panel so it
+        // stays a calm centred card instead of a wall-wide strip.
+        .frame(maxWidth: 1180)
+        #endif
+        .padding(20)
+    }
+
+    /// One small status readout in the panel header (volume / offset):
+    /// a quiet pill, red only when it needs attention.
+    private func statusChip(_ text: String, systemImage: String, tint: Color) -> some View {
+        Label(text, systemImage: systemImage)
+            .foregroundStyle(tint)
+            .contentTransition(.numericText())
+            .padding(.horizontal, 10).padding(.vertical, 6)
+            .background(Color.white.opacity(0.08), in: Capsule())
+            .lineLimit(1)
     }
 
     private func control(_ title: String, _ icon: String, action: @escaping () -> Void) -> some View {
@@ -1012,17 +1049,22 @@ private struct DualControlTile: View {
     var body: some View {
         VStack(spacing: 8) {
             Image(systemName: icon).font(highlight ? .title2 : .title3)
-            Text(title).font(highlight ? .caption.bold() : .caption2.weight(.semibold)).lineLimit(1).fixedSize()
+            // 2026-12-08: the title used `.fixedSize()`, so a long label
+            // forced its tile wider than the panel and pushed the row
+            // out of the box. Titles now wrap to two lines inside a
+            // fixed tile instead of stretching it.
+            Text(title).font(highlight ? .caption.bold() : .caption2.weight(.semibold))
+                .lineLimit(2).multilineTextAlignment(.center)
         }
-        .frame(minWidth: highlight ? 170 : 120, minHeight: 96)
-        .padding(.horizontal, 12)
+        .frame(minWidth: highlight ? 160 : 124, maxWidth: highlight ? 180 : 148, minHeight: 92)
+        .padding(.horizontal, 10)
         .foregroundStyle(focused ? Theme.ink : (highlight ? Theme.ink : .white))
         .background(
-            RoundedRectangle(cornerRadius: 18)
+            RoundedRectangle(cornerRadius: 16)
                 .fill(focused ? Color.white : (highlight ? Theme.red : Color.white.opacity(0.12)))
         )
-        .overlay(RoundedRectangle(cornerRadius: 18).stroke(focused ? Theme.red : .clear, lineWidth: 4))
-        .scaleEffect(focused ? 1.1 : 1)
+        .overlay(RoundedRectangle(cornerRadius: 16).stroke(focused ? Theme.red : .clear, lineWidth: 3))
+        .scaleEffect(focused ? 1.06 : 1)
         .shadow(color: .black.opacity(focused ? 0.5 : 0), radius: 14, y: 8)
         .animation(.easeOut(duration: Theme.motionFast), value: focused)
     }

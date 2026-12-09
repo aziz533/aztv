@@ -36,7 +36,7 @@ AZ.player = (function () {
      Dropped frames come from getVideoPlaybackQuality() — a real count of
      frames the TV failed to show. Android native playback shows its own
      badge from the ExoPlayer Format instead (PlayerActivity). */
-  var badgeTimer = null, badgeShownFor = null;
+  var badgeTimer = null, badgeShownFor = null, badgeWanted = false;
   function badgeText() {
     if (!video || !cur) return '';
     var w = video.videoWidth || 0, h = video.videoHeight || 0;
@@ -65,10 +65,17 @@ AZ.player = (function () {
     renderBadge();
     var n = $('#pl-badge'); if (!n) return;
     n.classList.remove('hidden');
+    badgeWanted = true;
     clearTimeout(badgeTimer);
-    badgeTimer = setTimeout(function () { n.classList.add('hidden'); }, ms || 6000);
+    badgeTimer = setTimeout(function () { n.classList.add('hidden'); badgeWanted = false; }, ms || 6000);
   }
-  function hideBadge() { var n = $('#pl-badge'); if (n) n.classList.add('hidden'); clearTimeout(badgeTimer); }
+  function hideBadge() { var n = $('#pl-badge'); if (n) n.classList.add('hidden'); clearTimeout(badgeTimer); badgeWanted = false; }
+  /* The badge follows the menu bar, not the other way round: when the OSD
+     hides, the badge hides with it (same moment); when the OSD shows again
+     while the badge is still wanted for this content, it comes back with it.
+     The badge's own 6 s timer still ends it on its own (badgeWanted=false),
+     so it is never resurrected after its time is up. */
+  function hideBadgeWithOsd() { var n = $('#pl-badge'); if (n) n.classList.add('hidden'); clearTimeout(badgeTimer); }
   function toggleBadge() { var n = $('#pl-badge'); if (n && n.classList.contains('hidden')) showBadge(); else hideBadge(); }
 
   /* Live alternate: the other live format (Xtream serves the same channel
@@ -106,8 +113,9 @@ AZ.player = (function () {
 
   function osd(forceMs) {
     show('#pl-osd', true);
+    if (badgeWanted && badgeShownFor === cur) showBadge();
     clearTimeout(osdTimer);
-    osdTimer = setTimeout(function () { if (video && !video.paused) show('#pl-osd', false); }, forceMs || 4000);
+    osdTimer = setTimeout(function () { if (video && !video.paused) { show('#pl-osd', false); hideBadgeWithOsd(); } }, forceMs || 4000);
   }
 
   function renderOsd() {
@@ -244,8 +252,12 @@ AZ.player = (function () {
 
   function webKey(code) {
     var K = AZ.keys;
-    /* Phase 5 — Info button: the quality badge, top-left (live and VOD). */
-    if (AZ.isKey(code, K.INFO)) { toggleBadge(); return true; }
+    /* Phase 5 — Info button: the quality badge, top-left (live and VOD).
+       The badge appears with the menu bar: INFO toggles the badge, then
+       brings the OSD up — in this order, so osd()'s re-show of a wanted
+       badge cannot cancel the toggle. A badge hidden with the OSD stays
+       wanted, so it comes back with the bar on the next INFO. */
+    if (AZ.isKey(code, K.INFO)) { toggleBadge(); osd(); return true; }
     if (AZ.isKey(code, K.BACK)) { close(); return true; }
     if (cur.live) {
       if (code === K.UP || AZ.isKey(code, K.CHUP)) { zap(-1); return true; }
@@ -690,7 +702,7 @@ AZ.player = (function () {
     if (AZ.isKey(code, K.BACK)) { dualStop(); return true; }
     if (AZ.isKey(code, K.YELLOW)) { openDualPanel(); return true; }
     if (AZ.isKey(code, K.GREEN)) { togglePauseBoth(); return true; }
-    if (AZ.isKey(code, K.INFO)) { toggleBadge(); return true; }
+    if (AZ.isKey(code, K.INFO)) { toggleBadge(); osd(); return true; }
     if (code === K.LEFT) { if (hold(true)) AZ.toast('⏪ تأخير الصوت ' + d.step + ' ث — ' + offsetText()); }
     else if (code === K.RIGHT) { if (hold(false)) AZ.toast('⏩ تأخير الصورة ' + d.step + ' ث — ' + offsetText()); }
     else if (code === K.UP || code === K.DOWN) {
@@ -828,6 +840,8 @@ AZ.player = (function () {
     /* opts.autoSync: line the two channels up automatically as soon as both play. */
     dual: function (vch, ach, opts) {
       returnFocus = document.activeElement;
+      /* قناة الصورة تدخل سجل «آخر القنوات» أيضاً (dual لا يمر بـ play). */
+      if (vch) AZ.store.recordChannel(vch);
       if (AZ.platform === 'android' && window.AZNative.playDual) {
         nativeOpen = true; cur = { live: true };
         window.AZNative.playDual(JSON.stringify({ video: { url: vch.url, name: vch.name }, audio: { url: ach.url, name: ach.name },
@@ -848,6 +862,16 @@ AZ.player = (function () {
     play: function (opts) {
       cur = opts;
       returnFocus = document.activeElement;
+      /* 2026-12-08 — سجل «آخر القنوات اللي شفتها»: القنوات المباشرة لا
+         تدخل سجل التقدّم (saveProgress يتجاهل live)، فسجّلها هنا — نقطة
+         الدخول الوحيدة لكل تشغيل (شاشة القنوات، البحث، الدليل، المباريات،
+         لوحتي، الرابط العميق) — وقبل تفرّع المشغل، فيعمل مع المشغل
+         المدمج والخارجي والنيتف على حد سواء. القناة الكاملة من
+         list[index] حين توفّرت، وإلا الاسم والرابط من opts. */
+      if (opts.live) {
+        var rc = (opts.list && opts.list[opts.index || 0]) || null;
+        AZ.store.recordChannel(rc && rc.url ? rc : { url: opts.url, name: opts.title || '', group: opts.sub || '' });
+      }
       if (opts.jfId) AZ.jf.reportStart(opts.jfId, opts.startAt || 0);
       if (opts.trakt && opts.progress) opts.progress.trakt = opts.trakt;
       var tr0 = opts.trakt || (opts.progress && opts.progress.trakt);

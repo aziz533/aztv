@@ -162,6 +162,21 @@ AZ.store = (function () {
       return Object.keys(p).map(function (k) { return p[k]; }).sort(function (a, b) { return b.at - a.at; });
     },
 
+    /* آخر القنوات المشغّلة (2026-12-08 — صف «آخر القنوات اللي شفتها» في
+       شاشة القنوات، وسجل المشاهدة في «لوحتي»): القنوات المباشرة لا تدخل
+       سجل التقدّم أبداً (saveProgress يتجاهل live)، فهذا سجل مستقل —
+       بيانات حقيقية فقط، يُسجَّل عند التشغيل من AZ.player.play. لكل ملف
+       سجله الخاص مثل المفضلة و«متابعة المشاهدة». آخر 10 قنوات فقط. */
+    recentChannels: function () { return read(this._pkey('recentChannels'), []); },
+    recordChannel: function (ch) {
+      if (!ch || !ch.url) return;
+      var k = this._pkey('recentChannels'), list = read(k, []);
+      var id = ch.id || ch.url;
+      list = list.filter(function (c) { return (c.id || c.url) !== id; });
+      list.unshift({ id: ch.id || '', name: ch.name || '', logo: ch.logo || '', group: ch.group || '', url: ch.url, src: ch.src || '', at: Date.now() });
+      write(k, list.slice(0, 10));
+    },
+
     /* Home rows layout (Phase 3): [{id, title, visible}] or null = defaults.
        Row ids: 'continue', 'favs', 'jf', 'group:<group name>'. */
     homeLayout: function () { return read('homeLayout', null); },

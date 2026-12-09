@@ -492,7 +492,10 @@ struct PlayerScreen<Model: PlayerModel>: View {
             }
 
             // Topmost layer so the ⓘ button receives clicks (empty areas pass clicks through).
-            StreamInfoCorner(model: info)
+            // The ⓘ button follows `controlsVisible`: it fades out with the
+            // control bar on the same 4 s auto-hide timer (`showControls`)
+            // and comes back with it — never a fixed button on the picture.
+            StreamInfoCorner(model: info, controlsVisible: controlsVisible)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 .environment(\.layoutDirection, .leftToRight)   // top-right corner
         }
