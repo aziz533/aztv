@@ -505,11 +505,25 @@ struct EPGProgramRow: View {
 
 struct ChannelGrid: View {
     let channels: [Channel]
+    /// Phase 9 search: when set, the playlist/subscription name of
+    /// each channel, shown as a small source line under its name.
+    var sourceName: ((Channel) -> String?)? = nil
     private let columns = [GridItem(.adaptive(minimum: px(300), maximum: px(300)), spacing: px(40))]
 
     var body: some View {
         LazyVGrid(columns: columns, alignment: .leading, spacing: 50) {
-            ForEach(channels) { ChannelCard(channel: $0) }
+            ForEach(channels) { channel in
+                VStack(spacing: 6) {
+                    ChannelCard(channel: channel)
+                    if let name = sourceName?(channel) {
+                        Text(name)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .frame(width: px(300))
+                    }
+                }
+            }
         }
     }
 }

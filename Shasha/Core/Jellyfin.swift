@@ -503,7 +503,12 @@ struct JellyfinClient: Hashable {
     func search(_ term: String) async throws -> [JellyfinItem] {
         let r: ItemsResponse = try await get("Users/\(session.userId)/Items", [
             "searchTerm": term, "Recursive": "true", "IncludeItemTypes": "Movie,Series,Episode",
-            "Limit": "40", "Fields": Self.fields,
+            // Phase 9: search asks for MediaStreams too, so results
+            // carry the real stream data behind the quality badges
+            // (`QualityInfo.badges`); without it every result's
+            // `mediaStreams` is nil and no badge could ever be shown.
+            // Same pattern as `episodes(of:)`.
+            "Limit": "40", "Fields": Self.fields + ",MediaStreams",
         ])
         return r.items
     }

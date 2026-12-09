@@ -431,7 +431,11 @@ AZ.jf = {
   },
   search: function (term) {
     var s = AZ.store.jellyfin();
-    return AZ.jf.get('/Users/' + s.userId + '/Items', { searchTerm: term, Recursive: 'true', IncludeItemTypes: 'Movie,Series', Limit: 40, Fields: AZ.jf.fields }).then(function (r) { return r.Items || []; });
+    /* Phase 9 — MediaSources is requested so the search screen can show a
+       real quality badge (Width/Height of the video stream, via
+       qualityLabel). Same field AZ.jf.item already requests; search stays
+       capped at 40 items. */
+    return AZ.jf.get('/Users/' + s.userId + '/Items', { searchTerm: term, Recursive: 'true', IncludeItemTypes: 'Movie,Series', Limit: 40, Fields: AZ.jf.fields + ',MediaSources' }).then(function (r) { return r.Items || []; });
   },
   image: function (id, type, h) {
     var s = AZ.store.jellyfin();
@@ -498,6 +502,24 @@ AZ.jf = {
     if (a) sum.audio = { index: a.Index, codec: (a.Codec || '').toLowerCase(), language: a.Language || '', bitRate: a.BitRate || 0, channels: a.Channels || 0, atmos: (a.Codec === 'eac3' && /atmos/i.test(a.Profile || '')) };
     if (sum.audio) sum.atmos = sum.audio.atmos;
     return sum;
+  },
+  /* Phase 9 — quality badge for a Jellyfin search hit, from the real
+     video stream (MediaSources/MediaStreams Width/Height), not the title.
+     Returns {label, h} of the best stream, or null when the server sent
+     no stream data — then no badge is shown at all. Xtream VOD items
+     carry no resolution anywhere in the API, so they never get a badge. */
+  qualityLabel: function (item) {
+    var best = null;
+    ((item && item.MediaSources) || []).forEach(function (s) {
+      (s.MediaStreams || []).forEach(function (st) {
+        if (st.Type !== 'Video' || !st.Height) return;
+        if (!best || st.Height > best.h) best = { h: st.Height, range: st.VideoRange || '' };
+      });
+    });
+    if (!best) return null;
+    var label = best.h >= 2100 ? '4K' : best.h >= 1400 ? '1440p' : best.h >= 1000 ? '1080p' : best.h >= 650 ? '720p' : best.h + 'p';
+    if (/HDR|Dolby ?Vision/i.test(best.range)) label += ' HDR';
+    return { label: label, h: best.h };
   },
   reportStopped: function (id, seconds) {
     return AZ.jf.post('/Sessions/Playing/Stopped', { ItemId: id, PositionTicks: Math.floor(seconds * 1e7) });

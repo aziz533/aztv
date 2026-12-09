@@ -138,7 +138,12 @@ AZ.ui = (function () {
       var kids = [img, el('div.t', { text: item.name })];
       if (item.rating) kids.push(el('div.badge', { text: '★ ' + Number(item.rating).toFixed(1) }));
       if (item.progress) kids.push(el('div.prog', null, el('i', { style: { width: Math.round(item.progress * 100) + '%' } })));
-      var c = el('div.card.f' + (item.wide ? '.wide' : ''), { tabindex: -1, onclick: onclick }, kids);
+      /* Phase 9 — real quality badge (top-right, opposite the rating) and
+         the source line under the title. Both are optional and shown only
+         when the caller has real data for them. */
+      if (item.quality) kids.push(el('div.qbadge', { text: item.quality }));
+      if (item.source) kids.push(el('div.src', { text: item.source }));
+      var c = el('div.card.f' + (item.wide ? '.wide' : '') + (item.source ? '.has-src' : ''), { tabindex: -1, onclick: onclick }, kids);
       if (item.poster) {   // fall back to the coloured placeholder when the image fails
         var probe = new Image();
         probe.onerror = function () { img.style.backgroundImage = ''; img.appendChild(el('div.ph', { style: { background: pal[0], color: pal[1] }, text: item.name })); };
@@ -148,7 +153,9 @@ AZ.ui = (function () {
     },
 
     /* opts.playing: the channel launched last from the channels screen —
-       marked with the muted .playing badge (CSS), never a red frame. */
+       marked with the muted .playing badge (CSS), never a red frame.
+       opts.source (Phase 9): quiet source label (subscription / playlist
+       name) in the top corner — only the search screen passes it. */
     channelTile: function (ch, onclick, opts) {
       var pal = AZ.paletteFor(ch.name);
       var logo;
@@ -156,8 +163,10 @@ AZ.ui = (function () {
         logo = el('img', { src: ch.logo, alt: '' });
         logo.onerror = function () { logo.parentNode && logo.parentNode.replaceChild(el('div.logo-ph', { style: { background: pal[0], color: pal[1] }, text: AZ.initials(ch.name) }), logo); };
       } else logo = el('div.logo-ph', { style: { background: pal[0], color: pal[1] }, text: AZ.initials(ch.name) });
-      return el('div.ch.f' + ((opts && opts.playing) ? '.playing' : ''), { tabindex: -1, onclick: onclick },
-        [logo, el('div.n', { text: ch.name, title: ch.name }), AZ.store.isFav(ch.id) ? el('div.star', { text: '★' }) : null]);
+      var kids = [logo, el('div.n', { text: ch.name, title: ch.name })];
+      if (opts && opts.source) kids.push(el('div.src', { text: opts.source }));
+      if (AZ.store.isFav(ch.id)) kids.push(el('div.star', { text: '★' }));
+      return el('div.ch.f' + ((opts && opts.playing) ? '.playing' : ''), { tabindex: -1, onclick: onclick }, kids);
     },
 
     /* Group card (2026-12-08): a channel group as a big card — the same

@@ -85,6 +85,59 @@ AZ.initials = function (name) {
   return clean.slice(0, 2) || '?';
 };
 
+/* Phase 9 — unified search: normalise a title for cross-source dedup.
+   Lowercase, strip Arabic diacritics, unify alef/teh/yeh forms, drop
+   bracketed tags and trailing year/quality tokens ("(2021)", "1080p",
+   "4K") and the leading article ("the", "ال") — so "Dune (2021)",
+   "DUNE 1080p" and "Dune" all key the same. Only the merge key is
+   normalised; the displayed title is never changed. */
+AZ.normTitle = function (t) {
+  var s = String(t || '').toLowerCase();
+  s = s.replace(/[ً-ٰٓ]/g, '');                    /* tashkeel */
+  s = s.replace(/[أإآٱ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي');
+  s = s.replace(/\[[^\]]*\]/g, ' ').replace(/\([^)]*\)/g, ' ');
+  s = s.replace(/[^\w\u0600-\u06FF]+/g, ' ');     /* punctuation -> space (keeps Arabic + Latin + digits) */
+  s = s.replace(/\s+/g, ' ').trim();
+  s = s.replace(/^the\s+/, '').replace(/^ال/, '');
+  var tail = /\s+(19\d{2}|20\d{2}|4k|2160p|1440p|1080p|720p|576p|480p|bluray|web[\s-]?dl|hdrip|hdtv|x26[45]|hevc|remux)$/;
+  var prev;
+  do { prev = s; s = s.replace(tail, ''); } while (s !== prev);
+  return s.replace(/\s+/g, ' ').trim();
+};
+
+/* Phase 9 — merge one title across sources into a single card.
+   entries: [{title, year, kind, poster, rating, source: {key, label, quality, qualityH, open}}].
+   Same normalised title + kind merge when the years agree or one side has
+   no year; two known different years never merge. First entry wins the
+   displayed title/poster; every distinct source is kept for the picker. */
+AZ.mergeSearchEntries = function (entries) {
+  var groups = [];
+  (entries || []).forEach(function (e) {
+    if (!e || !e.source) return;
+    var norm = AZ.normTitle(e.title);
+    if (!norm) return;
+    var year = e.year ? String(e.year) : '';
+    var found = null;
+    for (var i = 0; i < groups.length; i++) {
+      var g = groups[i];
+      if (g.kind !== e.kind || g.norm !== norm) continue;
+      if (g.year && year && g.year !== year) continue;
+      found = g; break;
+    }
+    if (!found) {
+      found = { title: e.title, norm: norm, year: year, kind: e.kind, poster: e.poster || '', rating: e.rating || null, sources: [] };
+      groups.push(found);
+    }
+    if (!found.year && year) found.year = year;
+    if (!found.poster && e.poster) found.poster = e.poster;
+    if (!found.rating && e.rating) found.rating = e.rating;
+    var dup = false;
+    found.sources.forEach(function (s) { if (s.key === e.source.key) dup = true; });
+    if (!dup) found.sources.push(e.source);
+  });
+  return groups;
+};
+
 AZ.fmtTime = function (s) {
   s = Math.max(0, Math.floor(s || 0));
   var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;

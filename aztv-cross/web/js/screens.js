@@ -1164,12 +1164,101 @@ AZ.screens.jfItem = function (base) {
 };
 
 /* ---------------- Search ---------------- */
+/* Phase 9 — unified smart search: one search across channels, Jellyfin and
+   Xtream VOD, plus the EPG programmes.
+   1. Every result card shows its source (subscription / playlist /
+      Jellyfin name) and a real quality badge when the data exists:
+      Jellyfin MediaStreams Width/Height via AZ.jf.qualityLabel; Xtream
+      VOD carries no resolution anywhere in its API, so it gets no badge
+      rather than an invented one. Channel tiles show the subscription
+      name; channel clicks are unchanged.
+   2. «البرامج» searches programme titles + descriptions in the guide
+      (same data and batching as the guide screen: AZ.epg.nowNext, 4
+      channels at a time, first 40 Xtream channels with an account).
+      A channel with no guide simply yields no matches. Clicking plays
+      the channel live when the programme is on now, from the start
+      through the existing Catch-up path when it already ended, or says
+      when it starts when it is still ahead. The row appends when its
+      scan finishes, so it never delays the other rows.
+   3. One title in Jellyfin and Xtream VOD is one card (AZ.normTitle +
+      AZ.mergeSearchEntries: same normalised title + kind, years agree
+      or one side has none). The card shows «متوفر في: …» and the best
+      available quality; clicking opens the source picker (AZ.ui.modal)
+      when there are several sources, otherwise straight to the details
+      screen. Rows stay «أفلام» / «مسلسلات»; the old per-account rows
+      are gone — the source now lives on each card.
+   Kept as-is: 800ms debounce, 2-character minimum, AZ.ui.row remote
+   navigation (nav.js clampScrollLeft untouched). */
 AZ.screens.search = function () {
   var vodCache = {};
   function allVod(acc, kind) {
     var k = acc.id + kind;
     if (!vodCache[k]) vodCache[k] = AZ.xtream.vodItems(acc, kind, null).catch(function () { return []; });
     return vodCache[k];
+  }
+  /* Source label for a channel / VOD account / playlist, from the saved
+     subscription or playlist — the same name the user sees in Settings. */
+  function sourceLabels() {
+    var map = {};
+    AZ.store.accounts().forEach(function (a) { map[a.id] = a.name || a.server; });
+    AZ.store.playlists().forEach(function (p) { map[p.id] = p.name || 'قائمة'; });
+    return map;
+  }
+  /* Same play rules as the guide screen (AZ.screens.epg playProg):
+     now -> live, ended -> Catch-up from the start, ahead -> toast. */
+  function playProg(ch, prog) {
+    var acc = accountById(ch.src);
+    if (!acc) { AZ.toast('الاشتراك الخاص بهذا البرنامج غير موجود'); return; }
+    var now = Date.now();
+    if (prog.start.getTime() <= now && prog.stop.getTime() > now) {
+      AZ.player.play({ url: ch.url, title: ch.name, sub: prog.title, live: true, list: [ch], index: 0 });
+    } else if (prog.stop.getTime() <= now) {
+      AZ.toast('جارِ تشغيل البرنامج من البداية… (إن كان مزودك يحتفظ بالأرشيف)');
+      AZ.player.play({ url: AZ.epg.catchupUrl(acc, ch, prog.start), title: ch.name, sub: prog.title + ' — من البداية',
+        live: false, startAt: 0, progress: null });
+    } else {
+      AZ.toast('يبدأ ' + prog.title + ' في ' + AZ.fmtClock(prog.start));
+    }
+  }
+  function progResultCard(ch, prog) {
+    var now = Date.now();
+    var isNow = prog.start.getTime() <= now && prog.stop.getTime() > now;
+    var isPast = prog.stop.getTime() <= now;
+    var kids = [
+      el('div.epg-tag' + (isNow ? '.now' : '.next'), { text: isNow ? '● الآن' : (isPast ? 'من البداية' : 'قادم') }),
+      el('div.epg-time', { text: AZ.fmtClock(prog.start) + ' – ' + AZ.fmtClock(prog.stop) }),
+      el('div.epg-title', { text: prog.title || 'برنامج' }),
+      el('div.prog-ch', { text: ch.name })
+    ];
+    if (prog.desc) kids.push(el('div.epg-desc', { text: prog.desc }));
+    if (isNow) {
+      var span = prog.stop.getTime() - prog.start.getTime();
+      var pct = span > 0 ? Math.max(0, Math.min(100, (now - prog.start.getTime()) / span * 100)) : 0;
+      kids.push(el('div.epg-progress', [el('i', { style: { width: pct.toFixed(0) + '%' } })]));
+    }
+    return el('div.prog-card.f', { tabindex: -1, onclick: function () { playProg(ch, prog); } }, kids);
+  }
+  /* One merged title: one source opens straight away, several open the
+     source picker (the modal/list pattern from Settings). */
+  function openMerged(entry) {
+    if (entry.sources.length === 1) { entry.sources[0].open(); return; }
+    AZ.ui.modal(function (box, close) {
+      box.appendChild(el('h2', { text: 'اختر المصدر' }));
+      box.appendChild(el('p.muted', { style: { fontSize: '2rem', marginTop: '-1rem' }, text: entry.title + (entry.year ? ' (' + entry.year + ')' : '') }));
+      entry.sources.forEach(function (s) {
+        box.appendChild(el('div.item-line.f', { tabindex: -1, onclick: function () { close(); s.open(); } },
+          [el('div.grow', null, [el('div', { text: s.label }), s.quality ? el('div.muted', { style: { fontSize: '1.9rem' }, text: s.quality }) : null])]));
+      });
+      box.appendChild(el('div.btn.f', { tabindex: -1, text: 'إلغاء', onclick: close }));
+    });
+  }
+  function mergedCard(entry) {
+    var best = null;
+    entry.sources.forEach(function (s) { if (s.qualityH && (!best || s.qualityH > best.qualityH)) best = s; });
+    var labels = entry.sources.map(function (s) { return s.label; });
+    var srcText = entry.sources.length > 1 ? 'متوفر في: ' + labels.join('، ') : labels[0];
+    return AZ.ui.poster({ name: entry.title, poster: entry.poster, rating: entry.rating, source: srcText, quality: best ? best.quality : null },
+      function () { openMerged(entry); });
   }
   return {
     render: function (n) {
@@ -1181,32 +1270,111 @@ AZ.screens.search = function () {
         var my = ++token;
         clear(results);
         if (term.length < 2) return;
-        results.appendChild(AZ.ui.loading('جارِ البحث…'));
-        var jobs = [];
-        if (hasIptv()) jobs.push(AZ.channels.load().then(function (d) {
+        var loadingNode = results.appendChild(AZ.ui.loading('جارِ البحث…'));
+        var labels = sourceLabels();
+        var jfName = AZ.store.jellyfin() ? (AZ.store.jellyfin().name || 'Jellyfin') : 'Jellyfin';
+        var mainDone = false, epgDone = false, epgFound = null, pendingNote = null;
+
+        function settleEpg() {
+          if (epgFound && epgFound.length) {
+            if (pendingNote) { pendingNote.parentNode.removeChild(pendingNote); pendingNote = null; }
+            results.appendChild(AZ.ui.row('البرامج', epgFound.map(function (x) { return progResultCard(x.ch, x.prog); })));
+          } else if (pendingNote) {
+            pendingNote.parentNode.removeChild(pendingNote); pendingNote = null;
+            if (!results.firstChild) results.appendChild(AZ.ui.empty('لا توجد نتائج لـ «' + term + '».'));
+          }
+        }
+
+        /* --- «البرامج»: scan the guide in the background, same data and
+           batching as the guide screen (4 channels at a time, first 40
+           Xtream channels). Appends when done, never blocks the rest. */
+        function searchEpg() {
+          if (!hasIptv()) { epgDone = true; epgFound = []; if (mainDone) settleEpg(); return; }
+          AZ.channels.load().then(function (d) {
+            var chans = d.channels.filter(function (c) { return accountById(c.src); }).slice(0, 40);
+            var found = [], i = 0;
+            function batch() {
+              if (my !== token || !document.contains(results)) return;
+              if (i >= chans.length) return finish();
+              var slice = chans.slice(i, i + 4); i += 4;
+              Promise.all(slice.map(function (ch) {
+                return AZ.epg.nowNext(accountById(ch.src), ch)
+                  .then(function (r) { return { ch: ch, items: r.items || [] }; })
+                  .catch(function () { return { ch: ch, items: [] }; });
+              })).then(function (rs) {
+                rs.forEach(function (x) {
+                  x.items.forEach(function (p) {
+                    if ((p.title + ' ' + (p.desc || '')).toLowerCase().indexOf(term) >= 0) found.push({ ch: x.ch, prog: p });
+                  });
+                });
+                batch();
+              });
+            }
+            function finish() {
+              if (my !== token || !document.contains(results)) return;
+              epgDone = true;
+              found.sort(function (a, b) { return a.prog.start - b.prog.start; });
+              epgFound = found.slice(0, 20);
+              if (mainDone) settleEpg();
+            }
+            batch();
+          }).catch(function () { epgDone = true; epgFound = []; if (mainDone) settleEpg(); });
+        }
+        searchEpg();
+
+        /* --- main rows: channels, then merged movies/series --- */
+        var chanP = hasIptv() ? AZ.channels.load().then(function (d) {
           var hits = d.channels.filter(function (c) { return c.name.toLowerCase().indexOf(term) >= 0; }).slice(0, 40);
-          return AZ.ui.row('قنوات', hits.map(function (ch, i) { return AZ.ui.channelTile(ch, function () { AZ.player.play({ url: ch.url, title: ch.name, sub: ch.group, live: true, list: hits, index: i }); }); }));
-        }).catch(function () { return null; }));
+          return AZ.ui.row('قنوات', hits.map(function (ch, i) {
+            return AZ.ui.channelTile(ch, function () { AZ.player.play({ url: ch.url, title: ch.name, sub: ch.group, live: true, list: hits, index: i }); }, { source: labels[ch.src] || '' });
+          }));
+        }).catch(function () { return null; }) : Promise.resolve(null);
+
+        var vodJobs = [];
         AZ.store.accounts().forEach(function (acc) {
           ['movie', 'series'].forEach(function (kind) {
-            jobs.push(allVod(acc, kind).then(function (items) {
-              var hits = items.filter(function (it) { return it.name.toLowerCase().indexOf(term) >= 0; }).slice(0, 40);
-              return AZ.ui.row((kind === 'movie' ? 'أفلام' : 'مسلسلات') + (AZ.store.accounts().length > 1 ? ' — ' + (acc.name || acc.server) : ''),
-                hits.map(function (it) { return AZ.ui.poster({ name: it.name, poster: it.poster, rating: it.rating }, function () { AZ.ui.push(kind === 'movie' ? AZ.screens.xMovie(acc, it) : AZ.screens.xSeries(acc, it)); }); }));
+            vodJobs.push(allVod(acc, kind).then(function (items) {
+              return items.filter(function (it) { return it.name.toLowerCase().indexOf(term) >= 0; }).slice(0, 40)
+                .map(function (it) {
+                  return { title: it.name, year: it.year || '', kind: kind, poster: it.poster, rating: it.rating,
+                    source: { key: 'x:' + acc.id + ':' + kind + ':' + it.id, label: labels[acc.id] || acc.server, quality: null, qualityH: 0,
+                      open: function () { AZ.ui.push(kind === 'movie' ? AZ.screens.xMovie(acc, it) : AZ.screens.xSeries(acc, it)); } } };
+                });
             }));
           });
         });
-        if (AZ.store.jellyfin()) jobs.push(AZ.jf.search(term).then(function (items) {
-          return AZ.ui.row(AZ.store.jellyfin().name || 'Jellyfin', items.map(function (it) { return jfCard(it, false); }));
-        }).catch(function () { return null; }));
-        Promise.all(jobs).then(function (rows) {
+        var jfJob = AZ.store.jellyfin() ? AZ.jf.search(term).then(function (items) {
+          return (items || []).map(function (it) {
+            var q = AZ.jf.qualityLabel ? AZ.jf.qualityLabel(it) : null;
+            var kind = it.Type === 'Series' ? 'series' : 'movie';
+            return { title: it.Type === 'Episode' ? (it.SeriesName || it.Name) : it.Name, year: it.ProductionYear ? String(it.ProductionYear) : '', kind: kind,
+              poster: AZ.jf.image(it.Id, 'Primary', 480), rating: it.CommunityRating || null,
+              source: { key: 'jf:' + it.Id, label: jfName, quality: q ? q.label : null, qualityH: q ? q.h : 0,
+                open: function () { AZ.ui.push(AZ.screens.jfItem(it)); } } };
+          });
+        }).catch(function () { return []; }) : Promise.resolve([]);
+
+        Promise.all([chanP, Promise.all(vodJobs), jfJob]).then(function (r) {
           if (my !== token) return;
-          clear(results);
-          rows.filter(Boolean).forEach(function (r) { results.appendChild(r); });
-          if (!results.firstChild) results.appendChild(AZ.ui.empty('لا توجد نتائج لـ «' + term + '».'));
+          if (loadingNode.parentNode) loadingNode.parentNode.removeChild(loadingNode);
+          mainDone = true;
+          if (r[0]) results.appendChild(r[0]);
+          var entries = [];
+          r[2].forEach(function (e) { entries.push(e); });   /* Jellyfin first: cleaner titles/posters win the merged card */
+          r[1].forEach(function (list) { list.forEach(function (e) { entries.push(e); }); });
+          var merged = AZ.mergeSearchEntries(entries);
+          var movies = merged.filter(function (g) { return g.kind === 'movie'; });
+          var series = merged.filter(function (g) { return g.kind === 'series'; });
+          if (movies.length) results.appendChild(AZ.ui.row('أفلام', movies.map(mergedCard)));
+          if (series.length) results.appendChild(AZ.ui.row('مسلسلات', series.map(mergedCard)));
+          if (epgFound !== null) settleEpg();
+          else if (!results.firstChild) {
+            if (epgDone) results.appendChild(AZ.ui.empty('لا توجد نتائج لـ «' + term + '».'));
+            else pendingNote = results.appendChild(el('div.muted', { style: { fontSize: '2rem', padding: '2rem' }, text: 'لا توجد نتائج بعد — جارٍ البحث في البرامج…' }));
+          }
         });
       }
-      var f = AZ.ui.field('ابحث عن قناة أو فيلم أو مسلسل', '', { placeholder: 'اكتب اسماً…', onEnter: function (v) { clearTimeout(timer); run(v); } });
+      var f = AZ.ui.field('ابحث عن قناة أو فيلم أو مسلسل أو برنامج', '', { placeholder: 'اكتب اسماً…', onEnter: function (v) { clearTimeout(timer); run(v); } });
       f.input.addEventListener('input', function () { clearTimeout(timer); timer = setTimeout(function () { run(f.input.value); }, 800); });
       scroll.appendChild(f.node);
       scroll.appendChild(results);

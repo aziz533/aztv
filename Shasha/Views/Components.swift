@@ -327,6 +327,9 @@ struct Shelf<Content: View>: View {
 struct ItemCard: View {
     let item: JellyfinItem
     let client: JellyfinClient
+    /// Phase 9 search: show the «Jellyfin» source pill plus real
+    /// quality badges under the card. Off everywhere else.
+    var showSearchBadges = false
 
     @AppStorage(SettingsKey.posterStyle) private var styleRaw = PosterStyle.defaultStyle.rawValue
     @AppStorage(SettingsKey.posterSize) private var sizeRaw = PosterSize.medium.rawValue
@@ -381,6 +384,31 @@ struct ItemCard: View {
                     }
                 }
                 .frame(width: size.width, alignment: .leading)
+            }
+
+            if showSearchBadges {
+                searchBadges
+                    .frame(width: size.width, alignment: .leading)
+                    .clipped()
+            }
+        }
+    }
+
+    /// Phase 9: source pill («Jellyfin», the single red accent) plus
+    /// the real quality badges the server reported for this title
+    /// (`QualityInfo.badges` from the item's own media streams). A
+    /// title with no stream data — series rows, for instance — shows
+    /// the source pill only, never an invented quality badge.
+    private var searchBadges: some View {
+        HStack(spacing: 6) {
+            Text("Jellyfin")
+                .font(.caption2.weight(.bold))
+                .padding(.horizontal, 12)
+                .padding(.vertical, 5)
+                .background(Theme.red, in: RoundedRectangle(cornerRadius: 8))
+                .foregroundStyle(.white)
+            ForEach(Array(QualityInfo.badges(for: item.mediaStreams).prefix(2)), id: \.self) { badge in
+                Badge(text: badge)
             }
         }
     }

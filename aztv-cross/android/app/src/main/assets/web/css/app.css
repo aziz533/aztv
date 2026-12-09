@@ -70,6 +70,22 @@ p { line-height: 1.5; }
 .card .ph { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; padding: 2rem; text-align: center; font-weight: 900; font-size: 3rem; line-height: 1.1; }
 .card .t { padding: 1rem 1.2rem; font-size: 2rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .card .badge { position: absolute; top: 1rem; left: 1rem; background: var(--accent); color: var(--cream); font-weight: 800; font-size: 1.8rem; padding: .2rem 1rem; border-radius: .6rem; direction: ltr; }
+/* Phase 9 — search badges: real quality (quiet dark pill, top-right,
+   opposite the rating) and the source line under the title. When a card
+   carries a source line the progress bar sits above it, not over it. */
+.card .qbadge { position: absolute; top: 1rem; right: 1rem; background: rgba(0,0,0,.65); color: var(--cream); font-weight: 800; font-size: 1.7rem; padding: .2rem 1rem; border-radius: .6rem; direction: ltr; }
+.card .src { padding: 0 1.2rem 1.2rem; font-size: 1.8rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card.has-src .prog { bottom: 8.8rem; }
+/* Phase 9 — EPG programme result card in the search rows. Same calm
+   surfaces as the guide's .epg-prog, but a fixed width so it sits in a
+   horizontal .row like a poster card (it reuses .epg-tag/.epg-time/
+   .epg-title/.epg-desc/.epg-progress from epg.css). */
+.prog-card { width: 40rem; flex: none; background: var(--paper); border-radius: 1.2rem; padding: 1.6rem 1.8rem; }
+.prog-card .prog-ch { font-size: 1.9rem; color: var(--muted); margin-top: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.prog-card:focus { background: var(--cream); color: var(--ink); }
+.prog-card:focus .epg-desc, .prog-card:focus .prog-ch { color: #555; }
+.prog-card:focus .epg-time { color: var(--accent); }
+.prog-card:focus .epg-tag.next { background: #ddd; color: #555; }
 .card .prog { position: absolute; left: 0; right: 0; bottom: 4.4rem; height: .6rem; background: rgba(0,0,0,.5); }
 .card .prog i { display: block; height: 100%; background: var(--red); }
 .card:focus { transform: scale(1.08); }
@@ -89,6 +105,9 @@ p { line-height: 1.5; }
    direction:ltr is the fallback for old webOS browsers without plaintext. */
 .ch .n { font-size: 2rem; text-align: center; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: ltr; unicode-bidi: plaintext; }
 .ch .star { position: absolute; top: .8rem; left: 1.2rem; color: var(--cream); font-size: 2.4rem; }
+/* Phase 9 — source label on search result channel tiles (top corner,
+   opposite the favourite star). Quiet and small, like the poster .src. */
+.ch .src { position: absolute; top: .8rem; right: 1.2rem; max-width: 55%; font-size: 1.6rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ch:focus { transform: scale(1.08); background: #33302f; }
 /* ONE red frame only: the focus ring (.f:focus). Selection and now-playing
    never use red frames — a tile that is both selected and focused shows
